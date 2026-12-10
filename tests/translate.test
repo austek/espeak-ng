@@ -446,3 +446,8 @@ test_phon en "'Eks 'Eks" "x Ꭿ x" "language is restored after an untranslatable
 LONG_TEXT=$(printf 'b %.0s' $(seq 350))
 LONG_PHON=$(printf "b'i: %.0s" $(seq 350))
 test_phon en "${LONG_PHON% }" "${LONG_TEXT% }" "350 words in one clause"
+
+# he: the he_rules .replace section swaps vowel+dagesh (canonical order) to the dagesh-first order the rules use;
+# the .group ְ rule consumes a lone shva with no output
+test_phon he "g'i" "גִּיְּ" "he gimel hiriq dagesh yod shva dagesh"
+test_phon he "g'iboR" "גִּבּוֹר" "he gimel hiriq dagesh, bet dagesh, vav holam"
