@@ -1,0 +1,45 @@
+name: Sonar
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ develop ]
+  pull_request:
+    branches: [ develop ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  sonar:
+    runs-on: ubuntu-22.04
+    name: SonarQube Cloud
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+    steps:
+    - name: apt-deps
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y ronn kramdown python3 libpcaudio-dev libsonic-dev
+
+    - uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+
+    - name: configure
+      run: cmake -Bbuild -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_BUILD_TYPE=Debug
+
+    - name: build
+      run: cmake --build build --target all tests -j "$(nproc)"
+
+    - name: scan
+      if: env.SONAR_TOKEN != ''
+      uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+      with:
+        args: >
+          -Dsonar.cfamily.compile-commands=build/compile_commands.json
