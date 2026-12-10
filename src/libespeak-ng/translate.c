@@ -1026,7 +1026,7 @@ static const char *FindReplacementChars(const Translator *tr, const char **pfrom
 }
 
 // handle .replace rule in xx_rules file
-static int SubstituteChar(Translator *tr, unsigned int c, unsigned int next_in, const char *next, int *insert, int *wordflags)
+static int SubstituteChar(const Translator *tr, unsigned int c, unsigned int next_in, const char *next, int *insert, int *wordflags)
 {
 	unsigned int new_c, c2 = ' ', c_lower;
 	int upper_case = 0;
@@ -1254,7 +1254,7 @@ static void DetachBrackets(const Translator *tr, const char *sbuf, WORD_TAB *wor
 		word->start += utf8_in(&c, &sbuf[word->start]);
 	} while (StartsWithBracket(&sbuf[word->start]));
 	if (word->pre_pause < tr->langopts.param[LOPT_BRACKET_PAUSE])
-		word->pre_pause = tr->langopts.param[LOPT_BRACKET_PAUSE];
+		word->pre_pause = (unsigned char)tr->langopts.param[LOPT_BRACKET_PAUSE];
 }
 
 #define WORD_POSITION_FLAGS (FLAG_FIRST_WORD | FLAG_LAST_WORD | FLAG_EMBEDDED | FLAG_HAS_DOT | FLAG_COMMA_AFTER)
@@ -2153,7 +2153,7 @@ static int TableAt(const Translator *tr, int end)
 
 static void AddSwitch(int table)
 {
-	ph_piece[n_ph_piece++] = (PHONEME_LIST2) { .phcode = phonSWITCH, .tone_ph = table };
+	ph_piece[n_ph_piece++] = (PHONEME_LIST2) { .phcode = phonSWITCH, .tone_ph = (unsigned char)table };
 }
 
 // A temporary language switch which spans a cut is closed, then reopened in the next piece.
@@ -2172,7 +2172,7 @@ static void LoadPiece(const Translator *tr, int start, int end)
 
 	// terminate the piece with 2 PAUSE phonemes
 	for (int ix = 0; ix < 2; ix++)
-		ph_piece[n_ph_piece++] = (PHONEME_LIST2) { .phcode = phonPAUSE, .sourceix = clause.source_index };
+		ph_piece[n_ph_piece++] = (PHONEME_LIST2) { .phcode = phonPAUSE, .sourceix = (unsigned short)clause.source_index };
 }
 
 static int CountWordEvents(void)
@@ -2394,10 +2394,11 @@ static void SwitchLanguage(const char *word, char *phonemes_out) {
 	}
 	lang_name[ix] = 0;
 
-	if ((ix = LookupPhonemeTable(lang_name)) > 0) {
-		SelectPhonemeTable(ix);
+	const int table = LookupPhonemeTable(lang_name);
+	if (table > 0) {
+		SelectPhonemeTable(table);
 		phonemes_out[0] = phonSWITCH;
-		phonemes_out[1] = ix;
+		phonemes_out[1] = (char)table;
 		phonemes_out[2] = 0;
 	}
 }

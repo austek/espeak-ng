@@ -22,6 +22,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <getopt.h>
+#include <limits.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -275,7 +276,7 @@ static void CloseWavFile()
 static char *ReadTextLine(char *buffer, size_t size, FILE *f)
 {
 	memset(buffer, 0, size + N_TERMINATOR);
-	return fgets(buffer, size, f);
+	return fgets(buffer, size > INT_MAX ? INT_MAX : (int)size, f);
 }
 
 // Exits when the buffer cannot grow.
@@ -828,7 +829,8 @@ int main(int argc, char **argv)
 
 		free(p_text);
 	} else if (f_text != NULL) {
-		if ((p_text = (char *)malloc(filesize + N_TERMINATOR)) == NULL) {
+		// zero filled, so the text ends with N_TERMINATOR null bytes even after a short read
+		if ((p_text = (char *)calloc(filesize + N_TERMINATOR, 1)) == NULL) {
 			espeak_ng_PrintStatusCodeMessage(ENOMEM, stderr, NULL);
 			exit(EXIT_FAILURE);
 		}
@@ -838,7 +840,6 @@ int main(int argc, char **argv)
 			fprintf(stderr, "Warning: expected %d bytes from input file, got %zu\n",
 			        filesize, n_read);
 		}
-		memset(p_text + n_read, 0, N_TERMINATOR);
 		espeak_Synth(p_text, n_read+1, 0, POS_CHARACTER, 0, synth_flags, NULL, NULL);
 		fclose(f_text);
 
