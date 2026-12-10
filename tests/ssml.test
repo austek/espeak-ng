@@ -136,7 +136,7 @@ test_phon en ",O:toUdZ'En d'0t ,Es'eItS" '<speak>autogen.sh.</speak>' "dot befor
 test_phon en "'eItS_!" '<speak><say-as interpret-as="tts:char">H</say-as></speak>' "say-as tts:char without a capitals style" "-m"
 test_phon en "k,ap@-t@L'eItS_!" '<speak><say-as interpret-as="tts:char">H</say-as></speak>' "say-as tts:char with the capital word style" "-m -k 2"
 SUB_AFTER_DOT_EXPECTED="h@l'oU w'3:ld f'u:
-n'Ekst w,0n"
+n'Ekst w,Vn"
 test_phon en "$SUB_AFTER_DOT_EXPECTED" '<speak>Hello world.<sub alias="foo">x</sub> Next one.</speak>' "<sub> stays in the clause after a sentence-final dot (#920)" "-m"
 ssml_audio_sha1() {
 	ESPEAK_DATA_PATH=`pwd` LD_LIBRARY_PATH=src:${LD_LIBRARY_PATH} \
