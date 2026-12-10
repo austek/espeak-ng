@@ -28,17 +28,36 @@ jobs:
     - name: apt-deps
       run: |
         sudo apt-get update
-        sudo apt-get install -y ronn kramdown python3 libpcaudio-dev libsonic-dev
+        sudo apt-get install -y ronn kramdown python3 libpcaudio-dev libsonic-dev clang llvm
 
     - uses: actions/checkout@v7
       with:
         fetch-depth: 0
 
+    # WITH_COVERAGE needs Clang for both the C sources and the C++ speechPlayer sources.
     - name: configure
-      run: cmake -Bbuild -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_BUILD_TYPE=Debug
+      run: cmake -Bbuild -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_BUILD_TYPE=Debug -DWITH_COVERAGE=ON
+      env:
+        CC: clang
+        CXX: clang++
 
     - name: build
-      run: cmake --build build --target all tests -j "$(nproc)"
+      run: |
+        cmake --build build --target all tests -j "$(nproc)"
+        cmake --build build --target data -j "$(nproc)"
+
+    - name: test
+      run: ctest --test-dir build -j "$(nproc)" --output-on-failure
+      env:
+        LLVM_PROFILE_FILE: ${{ github.workspace }}/build/profiles/%p-%m.profraw
+
+    - name: coverage
+      run: |
+        llvm-profdata merge -sparse build/profiles/*.profraw -o build/coverage.profdata
+        mapfile -t objects < <(find build/tests -maxdepth 1 -type f -name 'test_*' -perm -u+x)
+        llvm-cov show --show-branches=count --show-expansions \
+          --instr-profile=build/coverage.profdata build/src/espeak-ng \
+          "${objects[@]/#/-object=}" > build/coverage.txt
 
     - name: auth
       uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
@@ -48,3 +67,4 @@ jobs:
       with:
         args: >
           -Dsonar.cfamily.compile-commands=build/compile_commands.json
+          -Dsonar.cfamily.llvm-cov.reportPath=build/coverage.txt
