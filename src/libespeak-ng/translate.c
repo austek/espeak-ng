@@ -283,7 +283,9 @@ static void TranslateWordInOtherLanguage(const Translator *tr, char *word, WORD_
 	bool spell = false;
 
 	// As in TranslateWord2(), a second language switch is followed once.
-	for (int attempt = 0; (attempt < 2) && !spell && (word_phonemes[0] == phonSWITCH); attempt++) {
+	int attempts = 0;
+	while ((attempts < 2) && !spell && (word_phonemes[0] == phonSWITCH)) {
+		attempts++;
 		strcpy(ph_buf, word_phonemes);
 		new_phoneme_tab = SetTranslator4((ph_buf[1] == 0) ? ESPEAKNG_DEFAULT_VOICE : &ph_buf[1]);
 		word_phonemes[0] = 0;
@@ -978,7 +980,7 @@ static int EmbeddedCommand(unsigned int *source_index_out)
 	return 1;
 }
 
-static const char *FindReplacementChars(Translator *tr, const char **pfrom, unsigned int c, const char *next, int *ignore_next_n)
+static const char *FindReplacementChars(const Translator *tr, const char **pfrom, unsigned int c, const char *next, int *ignore_next_n)
 {
 	const char *from = *pfrom;
 	while ( !is_str_totally_null(from, 4) ) {
