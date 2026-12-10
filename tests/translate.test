@@ -440,3 +440,9 @@ test_phon ko "d'au-m,u-jn'EjoN,u-n s'ai;,@nsu-,one 'i_! tSh'@n s'ip_!s'a_!nj'@n 
 # a character whose language switch cannot be translated (Ꭿ -> ko -> _^_) must not leave the switched language active
 test_phon en "'Eks" "Ꭿ x" "language is restored after an untranslatable switch"
 test_phon en "'Eks 'Eks" "x Ꭿ x" "language is restored after an untranslatable switch, mid-clause"
+
+# bug: https://github.com/espeak-ng/espeak-ng/issues/2748
+# a clause keeps every word below N_CLAUSE_WORDS
+LONG_TEXT=$(printf 'b %.0s' $(seq 350))
+LONG_PHON=$(printf "b'i: %.0s" $(seq 350))
+test_phon en "${LONG_PHON% }" "${LONG_TEXT% }" "350 words in one clause"
