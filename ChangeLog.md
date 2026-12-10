@@ -40,6 +40,7 @@ bug fixes:
 *  fixed infinite loop in rule matching with UTF-8 input -- Samuel Thibault
 *  fixed loss of final input byte from stdin -- Samuel Thibault
 *  fixed SSML tags split over lines being spoken when the text is piped to espeak-ng -m; piped SSML is now read whole -- austek
+*  fixed an SSML voice change, such as a closing </voice> after <voice age>, being applied mid-clause, so the end of the clause used the next voice -- austek
 *  fixed big-endian architecture support in libsonic -- Samuel Thibault
 *  fixed fuzzing of MBROLA voices -- Samuel Thibault
 *  improved error reporting in libpcaudio -- Samuel Thibault
