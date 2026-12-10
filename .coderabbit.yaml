@@ -1,0 +1,43 @@
+reviews:
+  path_filters:
+    - "!**/*.wav"
+    - "!**/*.svg"
+    - "!android/gradle/wrapper/gradle-wrapper.jar"
+
+  path_instructions:
+    - path: "**"
+      instructions: |
+        - Flag changes that alter phoneme or audio output without a matching test_phon or test_wav case.
+        - Never accept a test edited only to make it pass.
+        - Flag docs drift: when behaviour, options or commands change, README.md, docs/, AGENTS.md and the man pages must change in the same PR.
+        - Keep comments concise: state the root cause and a targeted fix. Skip style nitpicks.
+
+    - path: "src/**"
+      instructions: |
+        - Treat text input and dictionary, phoneme and voice data as untrusted: bounds-check every index, offset and buffer write.
+        - Flag unchecked return values, signed/unsigned mix in sizes, and new global state.
+        - Public API in src/include/espeak-ng/*.h must stay ABI compatible.
+
+    - path: "dictsource/**"
+      instructions: |
+        - Check each rule against the language's orthography; flag rules that also match unintended contexts.
+        - Flag duplicate entries and rules that shadow an earlier rule.
+        - Phoneme names must exist in the language's phsource/ph_* table.
+
+    - path: "phsource/**"
+      instructions: |
+        - Flag phoneme changes that affect other languages sharing the same table.
+
+    - path: "tests/**"
+      instructions: |
+        - Each new test names the issue or case it pins. Expected strings come from the intended pronunciation, not from current output.
+
+    - path: ".github/workflows/**"
+      instructions: |
+        - Keep least-privilege permissions. Flag secrets echoed to logs and untrusted input interpolated into run: blocks.
+
+  auto_review:
+    drafts: false
+    base_branches:
+      - develop
+      - master
