@@ -55,7 +55,8 @@ jobs:
       run: |
         llvm-profdata merge -sparse build/profiles/*.profraw -o build/coverage.profdata
         mapfile -t objects < <(find build/tests -maxdepth 1 -type f -name 'test_*' -perm -u+x)
-        llvm-cov show --show-branches=count --show-expansions \
+        # No --show-expansions: Sonar reads the macro body lines as lines of the calling file.
+        llvm-cov show --show-branches=count \
           --instr-profile=build/coverage.profdata build/src/espeak-ng \
           "${objects[@]/#/-object=}" > build/coverage.txt
 
