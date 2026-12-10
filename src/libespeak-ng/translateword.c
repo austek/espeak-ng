@@ -52,7 +52,7 @@ static int CheckDottedAbbrev(char *word1);
 static bool LookupEmojiBaseSequence(Translator *tr, char **wordptr, unsigned int *flags, WORD_TAB *wtab, int wtab_remaining);
 static int NonAsciiNumber(int letter);
 static char *SpeakIndividualLetters(Translator *tr, char *word, char *phonemes, int spell_word, const ALPHABET *current_alphabet, char word_phonemes[]);
-static int TranslateLetter(Translator *tr, char *word, char *phonemes, int control, const ALPHABET *current_alphabet, bool *fits);
+static int TranslateLetter(Translator *tr, const char *word, char *phonemes, int control, const ALPHABET *current_alphabet, bool *fits);
 static int Unpronouncable(Translator *tr, char *word, int posn);
 static int Unpronouncable2(Translator *tr, char *word);
 
@@ -169,6 +169,19 @@ static bool LookupEmojiBaseSequence(Translator *tr, char **wordptr, unsigned int
 	*wordptr = &replacement[2];
 	*flags |= FLAG_TEXTMODE;
 	return true;
+}
+
+// Every primary stress after the first becomes phonSTRESS_3.
+static void ReduceLaterPrimaryStresses(char *phonemes)
+{
+	bool seen_primary = false;
+	for (char *ph_ptr = phonemes; *ph_ptr != 0; ph_ptr++) {
+		if (*ph_ptr != phonSTRESS_P)
+			continue;
+		if (seen_primary)
+			*ph_ptr = phonSTRESS_3;
+		seen_primary = true;
+	}
 }
 
 int TranslateWord3(Translator *tr, char *word_start, WORD_TAB *wtab, int wtab_remaining, char *word_out, bool *any_stressed_words, ALPHABET *current_alphabet, char word_phonemes[], size_t size_word_phonemes)
@@ -686,20 +699,10 @@ int TranslateWord3(Translator *tr, char *word_start, WORD_TAB *wtab, int wtab_re
 	}
 	if (prefix_flags || (prefix_stress != 0)) {
 		if ((tr->langopts.param[LOPT_PREFIXES]) || (prefix_type & SUFX_T)) {
-			char *ph_ptr;
 			// German, keep a secondary stress on the stem
 			SetWordStress(tr, phonemes, dictionary_flags, 3, 0);
 
-			// reduce all but the first primary stress
-			ix = 0;
-			for (ph_ptr = prefix_phonemes; *ph_ptr != 0; ph_ptr++) {
-				if (*ph_ptr == phonSTRESS_P) {
-					if (ix == 0)
-						ix = 1;
-					else
-						*ph_ptr = phonSTRESS_3;
-				}
-			}
+			ReduceLaterPrimaryStresses(prefix_phonemes);
 			snprintf(word_phonemes, size_word_phonemes, "%s%s%s", unpron_phonemes, prefix_phonemes, phonemes);
 
 			word_phonemes[N_WORD_PHONEMES-1] = 0;
@@ -895,7 +898,7 @@ static char *SpeakIndividualLetters(Translator *tr, char *word, char *phonemes, 
 
 	while ((*word != ' ') && (*word != 0)) {
 		bool fits;
-		word += TranslateLetter(tr, word, phonemes, capitals | non_initial, current_alphabet, &fits);
+		word += TranslateLetter(tr, word, phonemes, capitals | (non_initial ? 1 : 0), current_alphabet, &fits);
 		if (!fits)
 			return NULL; // too long for one word, the caller retranslates it as separate letters
 		posn++;
@@ -922,7 +925,7 @@ static const int number_ranges[] = {
 };
 
 
-static int TranslateLetter(Translator *tr, char *word, char *phonemes, int control, const ALPHABET *current_alphabet, bool *fits)
+static int TranslateLetter(Translator *tr, const char *word, char *phonemes, int control, const ALPHABET *current_alphabet, bool *fits)
 {
 	// get pronunciation for an isolated letter
 	// return number of bytes used by the letter
