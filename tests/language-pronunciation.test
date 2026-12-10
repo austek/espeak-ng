@@ -454,6 +454,7 @@ test_phon mr "'O c'i m'a:tra:" "ॉ" "mr vowel sign oo"
 
 test_phon am "lw'a mw'a hw'a" "ሏ ሟ ሗ" "am eighth order"
 test_phon am "h'a h'a h'a" "ሀ ሐ ኀ" "am first order laryngeals"
+test_phon ti "lw'a mw'a rw'a" "ሏ ሟ ሯ" "ti eighth order"
 
 ##### Fallback to other languages in different scripts (language switch).
 
