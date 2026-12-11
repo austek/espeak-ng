@@ -1306,6 +1306,35 @@ static bool SpeakHundredsAsThousands(const Translator *tr, int hundreds)
 	return hundreds >= 10;
 }
 
+// Appends text to buf, truncating at size, like snprintf does.
+static void AppendText(char *buf, size_t size, const char *text)
+{
+	size_t len = strlen(buf);
+
+	if (len + 1 >= size)
+		return;
+	strncat(buf, text, size - len - 1);
+}
+
+static void AppendEndWord(char *buf, size_t size)
+{
+	size_t len = strlen(buf);
+
+	if (len + 1 >= size)
+		return;
+	buf[len] = phonEND_WORD;
+	buf[len+1] = 0;
+}
+
+static void JoinPhonemes(char *buf, size_t size, const char *first, const char *second)
+{
+	buf[0] = 0;
+	AppendText(buf, size, first);
+	AppendEndWord(buf, size);
+	AppendText(buf, size, second);
+	AppendEndWord(buf, size);
+}
+
 static void LookupHundredsAsThousands(Translator *tr, const Num3Group *g, char *ph_out, size_t size)
 {
 	char ph_10T[N_PHONEME_BYTES];
@@ -1324,9 +1353,9 @@ static void LookupHundredsAsThousands(Translator *tr, const Num3Group *g, char *
 	}
 
 	if (tr->langopts.numbers2 & NUM2_SWAP_THOUSANDS)
-		snprintf(ph_out, size, "%s%c%s%c", ph_10T, phonEND_WORD, ph_digits, phonEND_WORD);
+		JoinPhonemes(ph_out, size, ph_10T, ph_digits);
 	else
-		snprintf(ph_out, size, "%s%c%s%c", ph_digits, phonEND_WORD, ph_10T, phonEND_WORD);
+		JoinPhonemes(ph_out, size, ph_digits, ph_10T);
 }
 
 static void LookupThousandAnd(Translator *tr, const Num3Group *g, bool prev_groups, char *ph_out, size_t size)
@@ -1345,7 +1374,7 @@ static int LookupOrdinalHundreds(Translator *tr, const Num3Group *g, char *ph_di
 	if ((g->tensunits != 0) && !(tr->langopts.numbers2 & NUM2_MULTIPLE_ORDINAL))
 		return 0;
 
-	sprintf(string, "_%dCo", g->hundreds);
+	snprintf(string, sizeof(string), "_%dCo", g->hundreds);
 	found = Lookup(tr, string, ph_digits, size);
 	if ((tr->langopts.numbers2 & NUM2_MULTIPLE_ORDINAL) && (g->tensunits > 0)) {
 		// Use ordinal form of hundreds, as well as for tens and units
@@ -1360,11 +1389,11 @@ static int LookupHundredsName(Translator *tr, const Num3Group *g, int found, cha
 
 	if (!found && (g->tensunits == 0)) {
 		// is there a special pronunciation for exactly n00 ?
-		sprintf(string, "_%dC0", g->hundreds);
+		snprintf(string, sizeof(string), "_%dC0", g->hundreds);
 		found = Lookup(tr, string, ph_digits, size);
 	}
 	if (!found) {
-		sprintf(string, "_%dC", g->hundreds);
+		snprintf(string, sizeof(string), "_%dC", g->hundreds);
 		found = Lookup(tr, string, ph_digits, size); // is there a specific pronunciation for n-hundred ?
 	}
 	return found;
@@ -1421,7 +1450,11 @@ static void LookupHundredsPart(Translator *tr, Num3Group *g, char *buf, size_t s
 		LookupHundredsDigit(tr, g, ph_digits, sizeof(ph_digits), ph_100);
 	}
 
-	snprintf(buf, size, "%s%s%s%s", ph_thousands, ph_thousand_and, ph_digits, ph_100);
+	buf[0] = 0;
+	AppendText(buf, size, ph_thousands);
+	AppendText(buf, size, ph_thousand_and);
+	AppendText(buf, size, ph_digits);
+	AppendText(buf, size, ph_100);
 }
 
 static void LookupHundredAnd(Translator *tr, const Num3Group *g, char *ph_out, size_t size)
@@ -1434,10 +1467,11 @@ static void LookupHundredAnd(Translator *tr, const Num3Group *g, char *ph_out, s
 	if ((g->control & 2) && (tr->langopts.numbers2 & NUM2_MULTIPLE_ORDINAL))
 		return;
 
-	if ((g->value > 100) || ((g->control & 1) && (g->thousandplex == 0))) {
-		if ((tr->langopts.numbers & NUM_HUNDRED_AND) || ((tr->langopts.numbers & NUM_HUNDRED_AND_DIGIT) && (g->tensunits < 10)))
-			Lookup(tr, "_0and", ph_out, size);
-	}
+	bool hundred_and_allowed = (g->value > 100) || ((g->control & 1) && (g->thousandplex == 0));
+	bool hundred_and_style = (tr->langopts.numbers & NUM_HUNDRED_AND) || ((tr->langopts.numbers & NUM_HUNDRED_AND_DIGIT) && (g->tensunits < 10));
+
+	if (hundred_and_allowed && hundred_and_style)
+		Lookup(tr, "_0and", ph_out, size);
 	if ((tr->langopts.numbers & NUM_THOUSAND_AND) && (g->hundreds == 0) && (g->control & 1))
 		Lookup(tr, "_0and", ph_out, size);
 }
