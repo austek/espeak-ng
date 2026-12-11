@@ -638,7 +638,7 @@ static bool BeginWord(const char *word, WORD_TAB *wtab, int word_flags)
 	return n_ph_list2 < N_PH_LIST2-7-2;
 }
 
-static int TranslatePhonemeInput(char *word)
+static int TranslatePhonemeInput(const char *word)
 {
 	// The input is in phoneme mnemonics, not language text
 	int bad_phoneme;
@@ -867,7 +867,7 @@ static void AddSyllabicPhoneme(PhonemeScan *s)
 	// mark the previous phoneme as a syllabic consonant
 	s->prev_vowel = n_ph_list2-1;
 	ph_list2[s->prev_vowel].synthflags |= SFLAG_SYLLABLE;
-	ph_list2[s->prev_vowel].stresslevel = s->next_stress;
+	ph_list2[s->prev_vowel].stresslevel = (unsigned char)s->next_stress;
 }
 
 static void AddVowelStress(PhonemeScan *s)
@@ -879,7 +879,7 @@ static void AddVowelStress(PhonemeScan *s)
 		any_stressed_words = true;
 
 	if ((s->prev_vowel >= 0) && (n_ph_list2-1) != s->prev_vowel)
-		ph_list2[n_ph_list2-1].stresslevel = s->stress; // set stress for previous consonant
+		ph_list2[n_ph_list2-1].stresslevel = (unsigned char)s->stress; // set stress for previous consonant
 
 	ph_list2[n_ph_list2].synthflags |= SFLAG_SYLLABLE;
 	s->prev_vowel = n_ph_list2;
@@ -889,18 +889,18 @@ static void AddVowelStress(PhonemeScan *s)
 		s->max_stress_ix = n_ph_list2;
 	}
 	if (s->next_tone != 0) {
-		ph_list2[n_ph_list2].tone_ph = s->next_tone;
+		ph_list2[n_ph_list2].tone_ph = (unsigned char)s->next_tone;
 		s->next_tone = 0;
 	}
 }
 
-static void AddPlainPhoneme(Translator *tr, PhonemeScan *s, unsigned char ph_code, const PHONEME_TAB *ph)
+static void AddPlainPhoneme(const Translator *tr,PhonemeScan *s, unsigned char ph_code, const PHONEME_TAB *ph)
 {
 	ph_list2[n_ph_list2].phcode = ph_code;
 	ph_list2[n_ph_list2].tone_ph = 0;
-	ph_list2[n_ph_list2].synthflags = embedded_flag | s->found_dict_flag;
+	ph_list2[n_ph_list2].synthflags = (unsigned short)(embedded_flag | s->found_dict_flag);
 	embedded_flag = 0;
-	ph_list2[n_ph_list2].sourceix = s->srcix;
+	ph_list2[n_ph_list2].sourceix = (unsigned short)s->srcix;
 	s->srcix = 0;
 
 	if (ph->type == phVOWEL)
@@ -910,7 +910,7 @@ static void AddPlainPhoneme(Translator *tr, PhonemeScan *s, unsigned char ph_cod
 		ph_list2[n_ph_list2].synthflags |= SFLAG_LENGTHEN;
 	}
 
-	ph_list2[n_ph_list2].stresslevel = s->stress;
+	ph_list2[n_ph_list2].stresslevel = (unsigned char)s->stress;
 	n_ph_list2++;
 	s->first_phoneme = false;
 }
@@ -969,7 +969,7 @@ static void FinishWord(Translator *tr, const WordTranslation *w, const PhonemeSc
 
 	// don't set new-word if there is a hyphen before it
 	if ((w->word_flags & FLAG_HYPHEN) == 0)
-		plist2->sourceix = s->source_ix;
+		plist2->sourceix = (unsigned short)s->source_ix;
 
 	tr->end_stressed_vowel = 0;
 	if ((s->stress >= 4) && (phoneme_tab[ph_list2[n_ph_list2-1].phcode]->type == phVOWEL))
@@ -1624,12 +1624,12 @@ static void InitClauseScan(ClauseScan *s)
 	s->ix = 3;
 	s->prev_in = ' ';
 
-	s->words[0].start = s->ix;
+	s->words[0].start = (unsigned short)s->ix;
 	s->words[0].flags = 0;
-	s->words[0].length = CalcWordLength(s->source_index, s->charix_top, s->charix, s->words, 0);
+	s->words[0].length = (unsigned char)CalcWordLength(s->source_index, s->charix_top, s->charix, s->words, 0);
 }
 
-static void ReadNextChar(Translator *tr, ClauseScan *s)
+static void ReadNextChar(const Translator *tr,ClauseScan *s)
 {
 	s->prev_out2 = s->prev_out;
 	utf8_in2(&s->prev_out, &s->sbuf[s->ix-1], 1);
@@ -1686,7 +1686,7 @@ static bool HandleEmbedded(ClauseScan *s)
 	return true;
 }
 
-static void ApplySayAsKey(Translator *tr, ClauseScan *s)
+static void ApplySayAsKey(const Translator *tr,ClauseScan *s)
 {
 	if ((option_sayas2 != SAYAS_KEY) || (s->c == ' '))
 		return;
@@ -2172,7 +2172,7 @@ static void CommitWord(ClauseScan *s)
 	}
 	if (s->alpha_count == 0)
 		s->all_upper_case &= ~FLAG_ALL_UPPER;
-	w->pre_pause = pre_pause;
+	w->pre_pause = (unsigned char)pre_pause;
 	w->flags |= (s->all_upper_case | s->word_flags | word_emphasis);
 
 	if (pre_pause > 0) {
@@ -2186,9 +2186,9 @@ static void CommitWord(ClauseScan *s)
 	}
 
 	s->word_count++;
-	s->words[s->word_count].start = s->ix;
+	s->words[s->word_count].start = (unsigned short)s->ix;
 	s->words[s->word_count].flags = 0;
-	s->words[s->word_count].length = CalcWordLength(s->source_index, s->charix_top, s->charix, s->words, s->word_count);
+	s->words[s->word_count].length = (unsigned char)CalcWordLength(s->source_index, s->charix_top, s->charix, s->words, s->word_count);
 
 	s->word_flags = s->next_word_flags;
 	s->next_word_flags = 0;
@@ -2210,7 +2210,7 @@ static bool EndWord(ClauseScan *s)
 		s->next_word_flags |= FLAG_MULTIPLE_SPACES; // tab or newline, not a simple space
 
 	if (s->space_inserted)
-		s->words[s->word_count].length = CountWordChars(s);
+		s->words[s->word_count].length = (unsigned char)CountWordChars(s);
 
 	s->source_index_word = s->source_index;
 
@@ -2296,7 +2296,7 @@ static void JoinThousands(const Translator *tr, int *ix, char *word)
 {
 	char number_buf[150];
 	char *pn = number_buf;
-	char *pw = word;
+	const char *pw = word;
 
 	while (pn < &number_buf[sizeof(number_buf)-20]) {
 		if (iswdigit(*pw))
@@ -2306,7 +2306,7 @@ static void JoinThousands(const Translator *tr, int *ix, char *word)
 			pw += 2;
 			(*ix)++; // skip "word"
 		} else {
-			int nx = pw - word;
+			int nx = (int)(pw - word);
 			memset(word, ' ', nx);
 			nx = pn - number_buf;
 			memcpy(word, number_buf, nx);
@@ -2338,10 +2338,10 @@ static char *AddNumberGroupBreak(const Translator *tr, const ClauseScan *s, int 
 }
 
 // Word is entirely digits: insert commas and break into 3 digit "words".
-static void BuildNumberParts(const Translator *tr, ClauseScan *s, int ix, char *word, int n_digits, NumberParts *np)
+static void BuildNumberParts(const Translator *tr, ClauseScan *s, int ix, const char *word, int n_digits, NumberParts *np)
 {
 	int nw = 0;
-	char *pw = word;
+	const char *pw = word;
 	char *pn = &np->buf[3];
 	int nx = n_digits;
 
@@ -2405,12 +2405,12 @@ static int TranslateNumberWord(Translator *tr, ClauseScan *s, int ix, char *word
 }
 
 // redo the word, speaking single letters
-static void SpellWord(Translator *tr, ClauseScan *s, int ix, char *word)
+static void SpellWord(Translator *tr, ClauseScan *s, int ix, const char *word)
 {
 	char number_buf[150];
 	int c_temp;
 
-	for (char *pw = word; *pw != ' ';) {
+	for (const char *pw = word; *pw != ' ';) {
 		memset(number_buf, 0, sizeof(number_buf));
 		memset(number_buf+1, ' ', 9);
 		int nx = utf8_in(&c_temp, pw);
@@ -2427,7 +2427,7 @@ static int TranslateSingleWord(Translator *tr, ClauseScan *s, int ix, char *word
 	int dict_flags = TranslateWord2(tr, word, &s->words[ix], s->word_count - ix, s->words[ix].pre_pause);
 
 	if (pre_pause > s->words[ix+1].pre_pause) {
-		s->words[ix+1].pre_pause = pre_pause;
+		s->words[ix+1].pre_pause = (unsigned char)pre_pause;
 		pre_pause = 0;
 	}
 
