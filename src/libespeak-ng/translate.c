@@ -570,37 +570,43 @@ static void EndPhonemeInputSwitch(void)
 	ph_list2[n_ph_list2++].tone_ph = (unsigned char)voice->phoneme_tab_ix;
 }
 
-static int TranslateWord2(Translator *tr, char *word, WORD_TAB *wtab, int wtab_remaining, int pause_before)
-{
-	int flags = 0;
+typedef struct {
+	char *word;
+	WORD_TAB *wtab;
+	int wtab_remaining;
+	int word_flags;
+	int pause_before;
+	int pitch_raised;
+	int flags;
+	int switch_phonemes;
+	int copy_len;
+	char copy[N_WORD_BYTES+1];
+	char replaced[N_WORD_BYTES+1];
+	char old_dictionary_name[40];
+} WordTranslation;
+
+typedef struct {
+	int flags;
 	int stress;
 	int next_stress;
-	int next_tone = 0;
-	unsigned char *p;
+	int next_tone;
 	int srcix;
-	int found_dict_flag;
-	unsigned char ph_code;
-	PHONEME_LIST2 *plist2;
-	PHONEME_TAB *ph;
+	int prev_vowel;
 	int max_stress;
-	int max_stress_ix = 0;
-	int prev_vowel = -1;
-	int pitch_raised = 0;
-	int switch_phonemes = -1;
-	bool first_phoneme = true;
+	int max_stress_ix;
+	int found_dict_flag;
 	int source_ix;
-	int len;
-	int bad_phoneme;
-	int word_flags;
-	char word_copy[N_WORD_BYTES+1];
-	char word_replaced[N_WORD_BYTES+1];
-	char old_dictionary_name[40];
+	bool first_phoneme;
+} PhonemeScan;
 
-	len = wtab->length;
-	if (len > 31) len = 31;
-	source_ix = (wtab->sourceix & 0x7ff) | (len << 11); // bits 0-10 sourceix, bits 11-15 word length
+static void RestoreDictionaryAndTable(const char *old_dictionary_name)
+{
+	strcpy(dictionary_name, old_dictionary_name);
+	SelectPhonemeTable(voice->phoneme_tab_ix);
+}
 
-	word_flags = wtab[0].flags;
+static bool BeginWord(const char *word, WORD_TAB *wtab, int word_flags)
+{
 	if (word_flags & FLAG_EMBEDDED) {
 		wtab[0].flags &= ~FLAG_EMBEDDED; // clear it in case we call TranslateWord2() again for the same word
 		embedded_flag = SFLAG_EMBEDDED;
@@ -610,7 +616,7 @@ static int TranslateWord2(Translator *tr, char *word, WORD_TAB *wtab, int wtab_r
 
 	if (n_ph_list2 >= N_PH_LIST2-2) {
 		// No room, can't translate anything
-		return 0;
+		return false;
 	}
 
 	if ((word[0] == 0) || (word_flags & FLAG_DELETE_WORD)) {
@@ -622,143 +628,150 @@ static int TranslateWord2(Translator *tr, char *word, WORD_TAB *wtab, int wtab_r
 			embedded_flag = 0;
 		}
 		word_phonemes[0] = 0;
-		return 0;
+		return false;
 	}
 
 	if (!(word_flags & FLAG_PHONEMES))
 		EndPhonemeInputSwitch();
 
-	if (n_ph_list2 >= N_PH_LIST2-7-2) {
-		// We may require up to 7 phonemes, plus the 2 phonemes from the caller, can't translate safely
-		return 0;
-	}
+	// We may require up to 7 phonemes, plus the 2 phonemes from the caller, can't translate safely
+	return n_ph_list2 < N_PH_LIST2-7-2;
+}
 
-	// after a $pause word attribute, ignore a $pause attribute on the next two words
-	if (tr->prepause_timeout > 0)
-		tr->prepause_timeout--;
+static int TranslatePhonemeInput(char *word)
+{
+	// The input is in phoneme mnemonics, not language text
+	int bad_phoneme;
 
-	if ((option_sayas & 0xf0) == 0x10) {
-		if (!(word_flags & FLAG_FIRST_WORD)) {
-			// SAYAS_CHARS, SAYAS_GLYPHS, or SAYAS_SINGLECHARS.  Pause between each word.
-			pause_before += 4;
-		}
-	}
-
-	if (word_flags & FLAG_FIRST_UPPER)
-		pitch_raised = RaiseCapitalPitch();
-
-	p = (unsigned char *)word_phonemes;
-	if (word_flags & FLAG_PHONEMES) {
-		// The input is in phoneme mnemonics, not language text
-
-		if (memcmp(word, "_^_", 3) == 0) {
-			SwitchLanguage(word, word_phonemes);
-		} else {
-			EncodePhonemes(word, word_phonemes, &bad_phoneme);
-			ReplaceSwitchNameWithTableNumber(word_phonemes);
-		}
-
-		flags = FLAG_FOUND;
+	if (memcmp(word, "_^_", 3) == 0) {
+		SwitchLanguage(word, word_phonemes);
 	} else {
-		int c2;
-		int ix = 0;
-		int word_copy_len;
-		while (((c2 = word_copy[ix] = word[ix]) != ' ') && (c2 != 0) && (ix < N_WORD_BYTES)) ix++;
-		word_copy_len = ix;
-
-		word_replaced[2] = 0;
-		flags = TranslateWordWithBounds(translator, word, wtab, wtab_remaining, &word_replaced[2], 0);
-
-		if (flags & FLAG_SPELLWORD) {
-			// re-translate the word as individual letters, separated by spaces
-			memcpy(word, word_copy, word_copy_len);
-			return flags;
-		}
-
-		if ((flags & FLAG_COMBINE) && (wtab_remaining > 1) && !(wtab[1].flags & FLAG_PHONEMES)) {
-			CombineFlag(tr, wtab, wtab_remaining, word, &flags, p, word_phonemes);
-			if ((flags & FLAG_SKIPWORDS) && (wtab[1].flags & FLAG_FIRST_UPPER) && !(word_flags & FLAG_FIRST_UPPER)) {
-				// the combined word starts with a preposition, but the capital letter is in the word that follows
-				word_flags |= FLAG_FIRST_UPPER;
-				pitch_raised = RaiseCapitalPitch();
-			}
-		}
-
-		if ((p[0] == phonSWITCH) && !(flags & FLAG_TEXTMODE)) {
-			int switch_attempt;
-			strcpy(old_dictionary_name, dictionary_name);
-			for (switch_attempt = 0; switch_attempt < 2; switch_attempt++) {
-				// this word uses a different language
-				memcpy(word, word_copy, word_copy_len);
-
-				const char *new_language;
-				new_language = (char *)(&p[1]);
-				if (new_language[0] == 0)
-					new_language = ESPEAKNG_DEFAULT_VOICE;
-
-				switch_phonemes = SetTranslator2(new_language);
-
-				if (switch_phonemes >= 0) {
-					// re-translate the word using the new translator
-					wtab[0].flags |= FLAG_TRANSLATOR2;
-					if (word_replaced[2] != 0) {
-						word_replaced[0] = 0; // byte before the start of the word
-						word_replaced[1] = ' ';
-						flags = TranslateWordWithBounds(translator2, &word_replaced[1], wtab, wtab_remaining, NULL, 0);
-					} else
-						flags = TranslateWordWithBounds(translator2, word, wtab, wtab_remaining, &word_replaced[2], 0);
-				}
-
-				if (p[0] != phonSWITCH)
-					break;
-			}
-
-			if (p[0] == phonSWITCH) {
-				strcpy(dictionary_name, old_dictionary_name);
-				SelectPhonemeTable(voice->phoneme_tab_ix);
-				return FLAG_SPELLWORD;
-			}
-
-			if (switch_phonemes < 0) {
-				// language code is not recognised or 2nd translator won't translate it
-				p[0] = phonSCHWA; // just say something
-				p[1] = phonSCHWA;
-				p[2] = 0;
-			}
-
-			if (switch_phonemes == -1) {
-				strcpy(dictionary_name, old_dictionary_name);
-				SelectPhonemeTable(voice->phoneme_tab_ix);
-
-				// leave switch_phonemes set, but use the original phoneme table number.
-				// This will suppress LOPT_REGRESSIVE_VOICING
-				switch_phonemes = voice->phoneme_tab_ix; // original phoneme table
-			}
-		}
-
-		if (!(word_flags & FLAG_HYPHEN)) {
-			if ((flags & FLAG_PAUSE1) && (pause_before < 1))
-				pause_before = 1;
-			if ((flags & FLAG_PREPAUSE) && !(word_flags & (FLAG_LAST_WORD | FLAG_FIRST_WORD)) && !(wtab[-1].flags & FLAG_FIRST_WORD) && (tr->prepause_timeout == 0)) {
-				// the word is marked in the dictionary list with $pause
-				pause_before = (pause_before < 4) ? 4 : pause_before;
-				tr->prepause_timeout = 3;
-			}
-		}
-
-		if ((option_emphasis >= 3) && (pause_before < 1))
-			pause_before = 1;
+		EncodePhonemes(word, word_phonemes, &bad_phoneme);
+		ReplaceSwitchNameWithTableNumber(word_phonemes);
 	}
 
-	stress = 0;
-	next_stress = 1;
-	srcix = 0;
-	max_stress = -1;
+	return FLAG_FOUND;
+}
 
-	found_dict_flag = 0;
-	if ((flags & FLAG_FOUND) && !(flags & FLAG_TEXTMODE))
-		found_dict_flag = SFLAG_DICTIONARY;
+static void CopyWordText(WordTranslation *w)
+{
+	int c2;
+	int ix = 0;
 
+	while (((c2 = w->copy[ix] = w->word[ix]) != ' ') && (c2 != 0) && (ix < N_WORD_BYTES)) ix++;
+	w->copy_len = ix;
+}
+
+static void CombineWithNextWord(Translator *tr, WordTranslation *w)
+{
+	CombineFlag(tr, w->wtab, w->wtab_remaining, w->word, &w->flags, (unsigned char *)word_phonemes, word_phonemes);
+	if ((w->flags & FLAG_SKIPWORDS) && (w->wtab[1].flags & FLAG_FIRST_UPPER) && !(w->word_flags & FLAG_FIRST_UPPER)) {
+		// the combined word starts with a preposition, but the capital letter is in the word that follows
+		w->word_flags |= FLAG_FIRST_UPPER;
+		w->pitch_raised = RaiseCapitalPitch();
+	}
+}
+
+static void RetranslateInNewLanguage(WordTranslation *w)
+{
+	// this word uses a different language
+	memcpy(w->word, w->copy, w->copy_len);
+
+	const char *new_language = word_phonemes + 1;
+	if (new_language[0] == 0)
+		new_language = ESPEAKNG_DEFAULT_VOICE;
+
+	w->switch_phonemes = SetTranslator2(new_language);
+	if (w->switch_phonemes < 0)
+		return;
+
+	// re-translate the word using the new translator
+	w->wtab[0].flags |= FLAG_TRANSLATOR2;
+	if (w->replaced[2] != 0) {
+		w->replaced[0] = 0; // byte before the start of the word
+		w->replaced[1] = ' ';
+		w->flags = TranslateWordWithBounds(translator2, &w->replaced[1], w->wtab, w->wtab_remaining, NULL, 0);
+	} else
+		w->flags = TranslateWordWithBounds(translator2, w->word, w->wtab, w->wtab_remaining, &w->replaced[2], 0);
+}
+
+static int TranslateInOtherLanguage(WordTranslation *w)
+{
+	unsigned char *p = (unsigned char *)word_phonemes;
+
+	strcpy(w->old_dictionary_name, dictionary_name);
+	for (int switch_attempt = 0; switch_attempt < 2; switch_attempt++) {
+		RetranslateInNewLanguage(w);
+		if (p[0] != phonSWITCH)
+			break;
+	}
+
+	if (p[0] == phonSWITCH) {
+		RestoreDictionaryAndTable(w->old_dictionary_name);
+		return FLAG_SPELLWORD;
+	}
+
+	if (w->switch_phonemes < 0) {
+		// language code is not recognised or 2nd translator won't translate it
+		p[0] = phonSCHWA; // just say something
+		p[1] = phonSCHWA;
+		p[2] = 0;
+	}
+
+	if (w->switch_phonemes == -1) {
+		RestoreDictionaryAndTable(w->old_dictionary_name);
+
+		// leave switch_phonemes set, but use the original phoneme table number.
+		// This will suppress LOPT_REGRESSIVE_VOICING
+		w->switch_phonemes = voice->phoneme_tab_ix; // original phoneme table
+	}
+	return 0;
+}
+
+static void ApplyDictionaryPauses(Translator *tr, WordTranslation *w)
+{
+	if ((w->flags & FLAG_PAUSE1) && (w->pause_before < 1))
+		w->pause_before = 1;
+	if ((w->flags & FLAG_PREPAUSE) && !(w->word_flags & (FLAG_LAST_WORD | FLAG_FIRST_WORD)) && !(w->wtab[-1].flags & FLAG_FIRST_WORD) && (tr->prepause_timeout == 0)) {
+		// the word is marked in the dictionary list with $pause
+		w->pause_before = (w->pause_before < 4) ? 4 : w->pause_before;
+		tr->prepause_timeout = 3;
+	}
+}
+
+// Returns 0 to carry on, otherwise the flags to return from TranslateWord2().
+static int TranslateTextWord(Translator *tr, WordTranslation *w)
+{
+	CopyWordText(w);
+
+	w->replaced[2] = 0;
+	w->flags = TranslateWordWithBounds(translator, w->word, w->wtab, w->wtab_remaining, &w->replaced[2], 0);
+
+	if (w->flags & FLAG_SPELLWORD) {
+		// re-translate the word as individual letters, separated by spaces
+		memcpy(w->word, w->copy, w->copy_len);
+		return w->flags;
+	}
+
+	if ((w->flags & FLAG_COMBINE) && (w->wtab_remaining > 1) && !(w->wtab[1].flags & FLAG_PHONEMES))
+		CombineWithNextWord(tr, w);
+
+	if ((word_phonemes[0] == phonSWITCH) && !(w->flags & FLAG_TEXTMODE)) {
+		int spell = TranslateInOtherLanguage(w);
+		if (spell)
+			return spell;
+	}
+
+	if (!(w->word_flags & FLAG_HYPHEN))
+		ApplyDictionaryPauses(tr, w);
+
+	if ((option_emphasis >= 3) && (w->pause_before < 1))
+		w->pause_before = 1;
+	return 0;
+}
+
+static void AddLeadingPauses(Translator *tr, int pause_before)
+{
 	// Each iteration may require up to 1 phoneme
 	// and after this loop we may require up to 7 phonemes
 	// and our caller requires 2 phonemes
@@ -776,48 +789,150 @@ static int TranslateWord2(Translator *tr, char *word, WORD_TAB *wtab, int wtab_r
 		tr->prev_dict_flags[0] = 0;
 		tr->prev_dict_flags[1] = 0;
 	}
-	plist2 = &ph_list2[n_ph_list2];
-	// From here we may require up to 4+1+3 phonemes
+}
 
-	// This may require up to 4 phonemes
-	if ((option_capitals == 1) && (word_flags & FLAG_FIRST_UPPER)) {
+// This may require up to 4 phonemes
+static void AddCapitalMarkers(const char *word, int word_flags)
+{
+	if ((option_capitals != 1) || !(word_flags & FLAG_FIRST_UPPER))
+		return;
+
+	SetPlist2(&ph_list2[n_ph_list2++], phonPAUSE_SHORT);
+	SetPlist2(&ph_list2[n_ph_list2++], phonCAPITAL);
+	if ((word_flags & FLAG_ALL_UPPER) && IsAlpha(word[1])) {
+		// word > 1 letter and all capitals
 		SetPlist2(&ph_list2[n_ph_list2++], phonPAUSE_SHORT);
 		SetPlist2(&ph_list2[n_ph_list2++], phonCAPITAL);
-		if ((word_flags & FLAG_ALL_UPPER) && IsAlpha(word[1])) {
-			// word > 1 letter and all capitals
-			SetPlist2(&ph_list2[n_ph_list2++], phonPAUSE_SHORT);
-			SetPlist2(&ph_list2[n_ph_list2++], phonCAPITAL);
+	}
+}
+
+// This may require up to 1 phoneme
+static void AddSwitchBeforeWord(const unsigned char *p, int switch_phonemes)
+{
+	if (switch_phonemes < 0)
+		return;
+
+	if ((p[0] == phonPAUSE) && (p[1] == phonSWITCH)) {
+		// the new word starts with a phoneme table switch, so there's no need to switch before it.
+		if (ph_list2[n_ph_list2-1].phcode == phonSWITCH) {
+			// previous phoneme is also a phonSWITCH, delete it
+			n_ph_list2--;
 		}
+	} else {
+		// this word uses a different phoneme table
+		if (ph_list2[n_ph_list2-1].phcode == phonSWITCH) {
+			// previous phoneme is also a phonSWITCH, just change its phoneme table number
+			n_ph_list2--;
+		} else
+			SetPlist2(&ph_list2[n_ph_list2], phonSWITCH);
+		ph_list2[n_ph_list2++].tone_ph = switch_phonemes; // temporary phoneme table number
+	}
+}
+
+static void AddSwitchPhoneme(unsigned char table, int word_flags)
+{
+	ph_list2[n_ph_list2].phcode = phonSWITCH;
+	ph_list2[n_ph_list2].stresslevel = 0;
+	ph_list2[n_ph_list2].sourceix = 0;
+	ph_list2[n_ph_list2].synthflags = 0;
+	ph_list2[n_ph_list2++].tone_ph = table;
+	SelectPhonemeTable(table);
+	if (word_flags & FLAG_PHONEMES)
+		phoneme_input_switched = (table != voice->phoneme_tab_ix);
+}
+
+// don't add stress phonemes codes to the list, but give their stress value to the next vowel phoneme
+static void AddStressPhoneme(PhonemeScan *s, const PHONEME_TAB *ph, unsigned char ph_code)
+{
+	// std_length is used to hold stress number or (if >10) a tone number for a tone language
+	if (ph->program == 0) {
+		s->next_stress = ph->std_length;
+		return;
 	}
 
-	// This may require up to 1 phoneme
-	if (switch_phonemes >= 0) {
-		if ((p[0] == phonPAUSE) && (p[1] == phonSWITCH)) {
-			// the new word starts with a phoneme table switch, so there's no need to switch before it.
-			if (ph_list2[n_ph_list2-1].phcode == phonSWITCH) {
-				// previous phoneme is also a phonSWITCH, delete it
-				n_ph_list2--;
-			}
-		} else {
-			// this word uses a different phoneme table
-			if (ph_list2[n_ph_list2-1].phcode == phonSWITCH) {
-				// previous phoneme is also a phonSWITCH, just change its phoneme table number
-				n_ph_list2--;
-			} else
-				SetPlist2(&ph_list2[n_ph_list2], phonSWITCH);
-			ph_list2[n_ph_list2++].tone_ph = switch_phonemes; // temporary phoneme table number
-		}
+	// for tone languages, the tone number for a syllable follows the vowel
+	if (s->prev_vowel >= 0)
+		ph_list2[s->prev_vowel].tone_ph = ph_code;
+	else
+		s->next_tone = ph_code; // no previous vowel, apply to the next vowel
+}
+
+static void AddSyllabicPhoneme(PhonemeScan *s)
+{
+	// mark the previous phoneme as a syllabic consonant
+	s->prev_vowel = n_ph_list2-1;
+	ph_list2[s->prev_vowel].synthflags |= SFLAG_SYLLABLE;
+	ph_list2[s->prev_vowel].stresslevel = s->next_stress;
+}
+
+static void AddVowelStress(PhonemeScan *s)
+{
+	s->stress = s->next_stress;
+	s->next_stress = 1; // default is 'unstressed'
+
+	if (s->stress >= 4)
+		any_stressed_words = true;
+
+	if ((s->prev_vowel >= 0) && (n_ph_list2-1) != s->prev_vowel)
+		ph_list2[n_ph_list2-1].stresslevel = s->stress; // set stress for previous consonant
+
+	ph_list2[n_ph_list2].synthflags |= SFLAG_SYLLABLE;
+	s->prev_vowel = n_ph_list2;
+
+	if (s->stress > s->max_stress) {
+		s->max_stress = s->stress;
+		s->max_stress_ix = n_ph_list2;
+	}
+	if (s->next_tone != 0) {
+		ph_list2[n_ph_list2].tone_ph = s->next_tone;
+		s->next_tone = 0;
+	}
+}
+
+static void AddPlainPhoneme(Translator *tr, PhonemeScan *s, unsigned char ph_code, const PHONEME_TAB *ph)
+{
+	ph_list2[n_ph_list2].phcode = ph_code;
+	ph_list2[n_ph_list2].tone_ph = 0;
+	ph_list2[n_ph_list2].synthflags = embedded_flag | s->found_dict_flag;
+	embedded_flag = 0;
+	ph_list2[n_ph_list2].sourceix = s->srcix;
+	s->srcix = 0;
+
+	if (ph->type == phVOWEL)
+		AddVowelStress(s);
+	else if (s->first_phoneme && (tr->prev_dict_flags[0] & FLAG_DOUBLING)) {
+		// double the initial consonant if the previous word is marked with a flag
+		ph_list2[n_ph_list2].synthflags |= SFLAG_LENGTHEN;
 	}
 
-	// remove initial pause from a word if it follows a hyphen
-	if ((word_flags & FLAG_HYPHEN) && (phoneme_tab[*p]->type == phPAUSE))
-		p++;
+	ph_list2[n_ph_list2].stresslevel = s->stress;
+	n_ph_list2++;
+	s->first_phoneme = false;
+}
 
-	if ((p[0] == 0) && (embedded_flag)) {
-		// no phonemes.  Insert a very short pause to carry an embedded command
-		p[0] = phonPAUSE_VSHORT;
-		p[1] = 0;
-	}
+static void AddWordPhoneme(Translator *tr, PhonemeScan *s, unsigned char ph_code, const PHONEME_TAB *ph)
+{
+	if (ph->type == phSTRESS)
+		AddStressPhoneme(s, ph, ph_code);
+	else if (ph_code == phonSYLLABIC)
+		AddSyllabicPhoneme(s);
+	else if (ph_code == phonLENGTHEN)
+		ph_list2[n_ph_list2-1].synthflags |= SFLAG_LENGTHEN;
+	else if (ph_code == phonEND_WORD) {
+		// a || symbol in a phoneme string was used to indicate a word boundary
+		// Don't add this phoneme to the list, but make sure the next phoneme has
+		// a newword indication
+		s->srcix = s->source_ix+1;
+	} else if (ph_code == phonX1) {
+		// a language specific action
+		s->flags |= FLAG_DOUBLING;
+	} else
+		AddPlainPhoneme(tr, s, ph_code, ph);
+}
+
+static void AddWordPhonemes(Translator *tr, PhonemeScan *s, const unsigned char *p, int word_flags)
+{
+	unsigned char ph_code;
 
 	// Each iteration may require up to 1 phoneme
 	// and after this loop we may require up to 3 phonemes
@@ -827,129 +942,116 @@ static int TranslateWord2(Translator *tr, char *word, WORD_TAB *wtab, int wtab_r
 			continue; // unknown phoneme
 
 		// Add the phonemes to the first stage phoneme list (ph_list2)
-		ph = phoneme_tab[ph_code];
+		const PHONEME_TAB *ph = phoneme_tab[ph_code];
 		if (ph == NULL) {
 			printf("Invalid phoneme code %d\n", ph_code);
 			continue;
 		}
 
-		if (ph_code == phonSWITCH) {
-			ph_list2[n_ph_list2].phcode = ph_code;
-			ph_list2[n_ph_list2].stresslevel = 0;
-			ph_list2[n_ph_list2].sourceix = 0;
-			ph_list2[n_ph_list2].synthflags = 0;
-			ph_list2[n_ph_list2++].tone_ph = *p;
-			SelectPhonemeTable(*p);
-			if (word_flags & FLAG_PHONEMES)
-				phoneme_input_switched = (*p != voice->phoneme_tab_ix);
-			p++;
-		} else if (ph->type == phSTRESS) {
-			// don't add stress phonemes codes to the list, but give their stress
-			// value to the next vowel phoneme
-			// std_length is used to hold stress number or (if >10) a tone number for a tone language
-			if (ph->program == 0)
-				next_stress = ph->std_length;
-			else {
-				// for tone languages, the tone number for a syllable follows the vowel
-				if (prev_vowel >= 0)
-					ph_list2[prev_vowel].tone_ph = ph_code;
-				else
-					next_tone = ph_code; // no previous vowel, apply to the next vowel
-			}
-		} else if (ph_code == phonSYLLABIC) {
-			// mark the previous phoneme as a syllabic consonant
-			prev_vowel = n_ph_list2-1;
-			ph_list2[prev_vowel].synthflags |= SFLAG_SYLLABLE;
-			ph_list2[prev_vowel].stresslevel = next_stress;
-		} else if (ph_code == phonLENGTHEN)
-			ph_list2[n_ph_list2-1].synthflags |= SFLAG_LENGTHEN;
-		else if (ph_code == phonEND_WORD) {
-			// a || symbol in a phoneme string was used to indicate a word boundary
-			// Don't add this phoneme to the list, but make sure the next phoneme has
-			// a newword indication
-			srcix = source_ix+1;
-		} else if (ph_code == phonX1) {
-			// a language specific action
-				flags |= FLAG_DOUBLING;
-		} else {
-			ph_list2[n_ph_list2].phcode = ph_code;
-			ph_list2[n_ph_list2].tone_ph = 0;
-			ph_list2[n_ph_list2].synthflags = embedded_flag | found_dict_flag;
-			embedded_flag = 0;
-			ph_list2[n_ph_list2].sourceix = srcix;
-			srcix = 0;
-
-			if (ph->type == phVOWEL) {
-				stress = next_stress;
-				next_stress = 1; // default is 'unstressed'
-
-				if (stress >= 4)
-					any_stressed_words = true;
-
-				if ((prev_vowel >= 0) && (n_ph_list2-1) != prev_vowel)
-					ph_list2[n_ph_list2-1].stresslevel = stress; // set stress for previous consonant
-
-				ph_list2[n_ph_list2].synthflags |= SFLAG_SYLLABLE;
-				prev_vowel = n_ph_list2;
-
-				if (stress > max_stress) {
-					max_stress = stress;
-					max_stress_ix = n_ph_list2;
-				}
-				if (next_tone != 0) {
-					ph_list2[n_ph_list2].tone_ph = next_tone;
-					next_tone = 0;
-				}
-			} else {
-				if (first_phoneme && tr->prev_dict_flags[0] & FLAG_DOUBLING) {
-						// double the initial consonant if the previous word is marked with a flag
-					ph_list2[n_ph_list2].synthflags |= SFLAG_LENGTHEN;
-				}
-			}
-
-			ph_list2[n_ph_list2].stresslevel = stress;
-			n_ph_list2++;
-			first_phoneme = false;
-		}
+		if (ph_code == phonSWITCH)
+			AddSwitchPhoneme(*p++, word_flags);
+		else
+			AddWordPhoneme(tr, s, ph_code, ph);
 	}
-	// From here, we may require up to 3 phonemes
+}
 
+// From here, we may require up to 3 phonemes
+static void FinishWord(Translator *tr, const WordTranslation *w, const PhonemeScan *s, PHONEME_LIST2 *plist2)
+{
 	// This may require up to 1 phoneme
-	if (word_flags & FLAG_COMMA_AFTER)
+	if (w->word_flags & FLAG_COMMA_AFTER)
 		SetPlist2(&ph_list2[n_ph_list2++], phonPAUSE_CLAUSE);
 
 	// don't set new-word if there is a hyphen before it
-	if ((word_flags & FLAG_HYPHEN) == 0)
-		plist2->sourceix = source_ix;
+	if ((w->word_flags & FLAG_HYPHEN) == 0)
+		plist2->sourceix = s->source_ix;
 
 	tr->end_stressed_vowel = 0;
-	if ((stress >= 4) && (phoneme_tab[ph_list2[n_ph_list2-1].phcode]->type == phVOWEL))
+	if ((s->stress >= 4) && (phoneme_tab[ph_list2[n_ph_list2-1].phcode]->type == phVOWEL))
 		tr->end_stressed_vowel = 1; // word ends with a stressed vowel
 
 	// This may require up to 1 phoneme
-	if (switch_phonemes >= 0) {
+	if (w->switch_phonemes >= 0) {
 		// this word uses a different phoneme table, now switch back
-		strcpy(dictionary_name, old_dictionary_name);
-		SelectPhonemeTable(voice->phoneme_tab_ix);
+		RestoreDictionaryAndTable(w->old_dictionary_name);
 		SetPlist2(&ph_list2[n_ph_list2], phonSWITCH);
 		ph_list2[n_ph_list2++].tone_ph = voice->phoneme_tab_ix; // original phoneme table number
 	}
 
-
 	// This may require up to 1 phoneme
-	if (pitch_raised > 0) {
-		embedded_list[embedded_ix++] = EMBED_P+0x60+0x80 + (pitch_raised << 8); // lower pitch
+	if (w->pitch_raised > 0) {
+		embedded_list[embedded_ix++] = EMBED_P+0x60+0x80 + (w->pitch_raised << 8); // lower pitch
 		SetPlist2(&ph_list2[n_ph_list2], phonPAUSE_SHORT);
 		ph_list2[n_ph_list2++].synthflags = SFLAG_EMBEDDED;
 	}
 
-	if (flags & FLAG_STRESS_END2) {
+	if (s->flags & FLAG_STRESS_END2) {
 		// this's word's stress could be increased later
-		ph_list2[max_stress_ix].synthflags |= SFLAG_PROMOTE_STRESS;
+		ph_list2[s->max_stress_ix].synthflags |= SFLAG_PROMOTE_STRESS;
 	}
 
-	tr->prev_dict_flags[0] = flags;
-	return flags;
+	tr->prev_dict_flags[0] = s->flags;
+}
+
+static int TranslateWord2(Translator *tr, char *word, WORD_TAB *wtab, int wtab_remaining, int pause_before)
+{
+	WordTranslation w = {
+		.word = word, .wtab = wtab, .wtab_remaining = wtab_remaining, .word_flags = wtab[0].flags,
+		.pause_before = pause_before, .switch_phonemes = -1,
+	};
+	int len = wtab->length;
+	if (len > 31) len = 31;
+	// bits 0-10 sourceix, bits 11-15 word length
+	PhonemeScan s = { .next_stress = 1, .prev_vowel = -1, .max_stress = -1, .first_phoneme = true,
+		.source_ix = (wtab->sourceix & 0x7ff) | (len << 11) };
+
+	if (!BeginWord(word, wtab, w.word_flags))
+		return 0;
+
+	// after a $pause word attribute, ignore a $pause attribute on the next two words
+	if (tr->prepause_timeout > 0)
+		tr->prepause_timeout--;
+
+	// SAYAS_CHARS, SAYAS_GLYPHS, or SAYAS_SINGLECHARS.  Pause between each word.
+	if (((option_sayas & 0xf0) == 0x10) && !(w.word_flags & FLAG_FIRST_WORD))
+		w.pause_before += 4;
+
+	if (w.word_flags & FLAG_FIRST_UPPER)
+		w.pitch_raised = RaiseCapitalPitch();
+
+	unsigned char *p = (unsigned char *)word_phonemes;
+	if (w.word_flags & FLAG_PHONEMES) {
+		w.flags = TranslatePhonemeInput(word);
+	} else {
+		int spell = TranslateTextWord(tr, &w);
+		if (spell)
+			return spell;
+	}
+
+	s.flags = w.flags;
+	if ((w.flags & FLAG_FOUND) && !(w.flags & FLAG_TEXTMODE))
+		s.found_dict_flag = SFLAG_DICTIONARY;
+
+	AddLeadingPauses(tr, w.pause_before);
+	PHONEME_LIST2 *plist2 = &ph_list2[n_ph_list2];
+	// From here we may require up to 4+1+3 phonemes
+
+	AddCapitalMarkers(word, w.word_flags);
+	AddSwitchBeforeWord(p, w.switch_phonemes);
+
+	// remove initial pause from a word if it follows a hyphen
+	if ((w.word_flags & FLAG_HYPHEN) && (phoneme_tab[*p]->type == phPAUSE))
+		p++;
+
+	if ((p[0] == 0) && (embedded_flag)) {
+		// no phonemes.  Insert a very short pause to carry an embedded command
+		p[0] = phonPAUSE_VSHORT;
+		p[1] = 0;
+	}
+
+	AddWordPhonemes(tr, &s, p, w.word_flags);
+	FinishWord(tr, &w, &s, plist2);
+	return s.flags;
 }
 
 static int EmbeddedCommand(unsigned int *source_index_out)
