@@ -20,3 +20,5 @@ We are testing linelength
 We are testing linelength like this" "Linelength" "-l 15"
 test_phon en "h@l'oU w'3:ld
 d'0t" "Hello world." "Final punctuation is announced (#866)" "--punct"
+test_phon fa "miR'avam" "می‌روم" "fa ZWNJ is not announced" "--punct"
+test_phon fa "mi (en) h,aIf@n (fa) R'avam" "می-روم" "fa hyphen is announced" "--punct"
