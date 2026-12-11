@@ -63,3 +63,8 @@ test_phon fr "'a(en) a" "[[a_^_ a]]" "_^_ inside a word with no name"
 test_phon en "a (fr) 'a" "[[a _^_fr|b a]]" "_^_ name ends at |"
 test_phon en "a(fr) 'a" "[[a_^_fr|b a]]" "_^_ inside a word, name ends at |"
 test_phon en "t(he) 'a" "[[t2_^_he a]]" "_^_ inside a word, earlier phoneme only in the old table"
+
+test_phon en "t'Est (de) paso:(en) f'asSoU_:_: and m'o@" 'test [[_^_DE p\as\o:]] fassho and more.' "_^_ switch ends after ]]"
+test_phon en "w'Vn (es) ma:(en) m'o@" 'one [[_^_ES ma:]] more.' "_^_ switch ends before the next word"
+test_phon en "w'Vn (de) a (en) b f'asSoU" 'one [[_^_DE a _^_EN b]] fassho' "_^_ switch back to the voice inside [[ ]]"
+test_phon en "t(he) a(en) m'o@" '[[t2_^_he a]] more.' "_^_ switch inside a word ends after ]]"

@@ -87,6 +87,7 @@ int clause_start_word;
 static bool new_sentence;
 static int word_emphasis = 0; // set if emphasis level 3 or 4
 static int embedded_flag = 0; // there are embedded commands to be applied to the next phoneme, used in TranslateWord2()
+static bool phoneme_input_switched = false;
 
 static int max_clause_pause = 0;
 static bool any_stressed_words;
@@ -548,6 +549,27 @@ static int RaiseCapitalPitch(void)
 	return pitch_raised;
 }
 
+static void RestoreVoicePhonemeTable(void)
+{
+	phoneme_input_switched = false;
+	SelectPhonemeTable(voice->phoneme_tab_ix);
+}
+
+static void StartClauseInVoicePhonemeTable(void)
+{
+	if (phoneme_input_switched)
+		RestoreVoicePhonemeTable();
+}
+
+static void EndPhonemeInputSwitch(void)
+{
+	if (!phoneme_input_switched)
+		return;
+	RestoreVoicePhonemeTable();
+	SetPlist2(&ph_list2[n_ph_list2], phonSWITCH);
+	ph_list2[n_ph_list2++].tone_ph = voice->phoneme_tab_ix;
+}
+
 static int TranslateWord2(Translator *tr, char *word, WORD_TAB *wtab, int wtab_remaining, int pause_before)
 {
 	int flags = 0;
@@ -602,6 +624,9 @@ static int TranslateWord2(Translator *tr, char *word, WORD_TAB *wtab, int wtab_r
 		word_phonemes[0] = 0;
 		return 0;
 	}
+
+	if (!(word_flags & FLAG_PHONEMES))
+		EndPhonemeInputSwitch();
 
 	if (n_ph_list2 >= N_PH_LIST2-7-2) {
 		// We may require up to 7 phonemes, plus the 2 phonemes from the caller, can't translate safely
@@ -815,6 +840,8 @@ static int TranslateWord2(Translator *tr, char *word, WORD_TAB *wtab, int wtab_r
 			ph_list2[n_ph_list2].synthflags = 0;
 			ph_list2[n_ph_list2++].tone_ph = *p;
 			SelectPhonemeTable(*p);
+			if (word_flags & FLAG_PHONEMES)
+				phoneme_input_switched = (*p != voice->phoneme_tab_ix);
 			p++;
 		} else if (ph->type == phSTRESS) {
 			// don't add stress phonemes codes to the list, but give their stress
@@ -1371,6 +1398,7 @@ static void TranslateWholeClause(Translator *tr)
 	embedded_start = 0;
 	pre_pause = 0;
 	any_stressed_words = false;
+	StartClauseInVoicePhonemeTable();
 
 	if ((clause_start_char = count_characters) < 0)
 		clause_start_char = 0;
