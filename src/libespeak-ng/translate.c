@@ -567,7 +567,7 @@ static void EndPhonemeInputSwitch(void)
 		return;
 	RestoreVoicePhonemeTable();
 	SetPlist2(&ph_list2[n_ph_list2], phonSWITCH);
-	ph_list2[n_ph_list2++].tone_ph = voice->phoneme_tab_ix;
+	ph_list2[n_ph_list2++].tone_ph = (unsigned char)voice->phoneme_tab_ix;
 }
 
 static int TranslateWord2(Translator *tr, char *word, WORD_TAB *wtab, int wtab_remaining, int pause_before)
