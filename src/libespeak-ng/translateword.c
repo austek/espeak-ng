@@ -974,7 +974,7 @@ static bool ShouldNameAlphabet(const ALPHABET *alphabet)
 	       && (alphabet->offset != translator->langopts.our_alphabet);
 }
 
-static void LookupAlphabetName(Translator *tr, const ALPHABET *alphabet, int phontab_1, char *ph_alphabet, size_t ph_alphabet_size)
+static void LookupAlphabetName(const Translator *tr,const ALPHABET *alphabet, int phontab_1, char *ph_alphabet, size_t ph_alphabet_size)
 {
 	char ph_buf2[80];
 
