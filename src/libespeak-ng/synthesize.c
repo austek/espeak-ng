@@ -1335,13 +1335,10 @@ static void GenerateVoicedFricative(const GenerateContext *c)
 	PHONEME_DATA phdata;
 	FMT_PARAMS fmtp;
 
-	if (next->type == phVOWEL) {
-		DoAmplitude(p->amp, NULL);
-		DoPitch(envelope_data[p->env], p->pitch1, p->pitch2);
-	} else if (next->type == phLIQUID) {
+	if (next->type == phLIQUID) {
 		DoAmplitude(next->amp, NULL);
 		DoPitch(envelope_data[next->env], next->pitch1, next->pitch2);
-	} else if (last_pitch_cmd < 0) {
+	} else if ((next->type == phVOWEL) || (last_pitch_cmd < 0)) {
 		DoAmplitude(p->amp, NULL);
 		DoPitch(envelope_data[p->env], p->pitch1, p->pitch2);
 	}
@@ -1594,6 +1591,8 @@ static void GeneratePhoneme(const GenerateContext *c, bool done_phoneme_marker)
 		break;
 	case phVOWEL:
 		GenerateVowel(c, done_phoneme_marker);
+		break;
+	default:
 		break;
 	}
 }
