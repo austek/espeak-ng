@@ -1127,409 +1127,529 @@ void DoEmbedded(int *embix, int sourceix)
 
 extern espeak_ng_OUTPUT_HOOKS* output_hooks;
 
-int Generate(PHONEME_LIST *ph_list,int *n_ph, bool resume)
+typedef struct {
+	PHONEME_LIST *list;
+	PHONEME_LIST *p;
+	PHONEME_LIST *prev;
+	PHONEME_LIST *next;
+	PHONEME_LIST *next2;
+} GenerateContext;
+
+static int generate_word_count;
+static int generate_sourceix;
+static WORD_PH_DATA generate_worddata;
+
+static int MinFreeWcmdq(const PHONEME_LIST *p)
+{
+	if (p->type == phPAUSE)
+		return 10;
+	if (p->type != phVOWEL)
+		return 15; // we need less Q space for non-vowels, and we need to generate phonemes after a vowel so that the pitch_length is filled in
+	return MIN_WCMDQ;
+}
+
+static void NotifyPhonemeAlignment(PHONEME_LIST *p)
+{
+	char buf[30];
+	int dummy = 0;
+
+	if (!output_hooks || !output_hooks->outputPhoSymbol)
+		return;
+
+	WritePhMnemonicWithStress(buf, p->ph, p, 0, &dummy);
+	DoPhonemeAlignment(strdup(buf), p->type);
+}
+
+static void DoNewWord(const PHONEME_LIST *p)
+{
+	bool keeps_frame = ((p->type == phVOWEL) && (translator->langopts.param[LOPT_WORD_MERGE] & 1)) ||
+	                   (p->ph->phflags & phNOPAUSE);
+	if (!keeps_frame)
+		last_frame = NULL;
+
+	generate_sourceix = (p->sourceix & 0x7ff) + clause_start_char;
+
+	if (p->newword & PHLIST_START_OF_SENTENCE)
+		DoMarker(espeakEVENT_SENTENCE, generate_sourceix, 0, count_sentences); // start of sentence
+
+	if (p->newword & PHLIST_START_OF_WORD)
+		DoMarker(espeakEVENT_WORD, generate_sourceix, p->sourceix >> 11, clause_start_word + generate_word_count++); // NOTE, this count doesn't include multiple-word pronunciations in *_list. eg (of a)
+}
+
+static void DoPhonemeEvent(PHONEME_LIST *p)
+{
+	char phoneme_name[16];
+	int use_ipa = (option_phoneme_events & espeakINITIALIZE_PHONEME_IPA) ? 1 : 0;
+
+	WritePhMnemonicWithStress(phoneme_name, p->ph, p, use_ipa, NULL);
+	DoPhonemeMarker(espeakEVENT_PHONEME, generate_sourceix, 0, phoneme_name);
+}
+
+static bool DoPhonemeEventBeforePhoneme(const GenerateContext *c)
+{
+	if (!option_phoneme_events || (c->p->ph->code == phonEND_WORD))
+		return false;
+
+	// For vowels following a liquid or nasal, do the phoneme event after the vowel-start
+	if ((c->p->type == phVOWEL) && (c->prev->type == phLIQUID || c->prev->type == phNASAL))
+		return false;
+
+	DoPhonemeEvent(c->p);
+	return true;
+}
+
+static void GeneratePause(PHONEME_LIST *p)
+{
+	DoPause(p->length, 0);
+	p->std_length = p->ph->std_length;
+}
+
+static void GenerateStop(const GenerateContext *c)
+{
+	PHONEME_LIST *p = c->p;
+	const PHONEME_LIST *next = c->next;
+	PHONEME_DATA phdata;
+	FMT_PARAMS fmtp;
+	PHONEME_TAB *ph = p->ph;
+
+	bool released = (next->type == phVOWEL) || (!next->newword && (next->type == phLIQUID));
+	if (!released)
+		p->synthflags |= SFLAG_NEXT_PAUSE;
+
+	if (ph->phflags & phPREVOICE) {
+		// a period of voicing before the release
+		memset(&fmtp, 0, sizeof(fmtp));
+		InterpretPhoneme(NULL, 0x01, p, c->list, &phdata, &generate_worddata);
+		fmtp.fmt_addr = phdata.sound_addr[pd_FMT];
+		fmtp.fmt_amp = phdata.sound_param[pd_FMT];
+
+		if (last_pitch_cmd < 0) {
+			DoAmplitude(next->amp, NULL);
+			DoPitch(envelope_data[p->env], next->pitch1, next->pitch2);
+		}
+
+		DoSpect2(ph, 0, &fmtp, p, 0);
+	}
+
+	InterpretPhoneme(NULL, 0, p, c->list, &phdata, &generate_worddata);
+	phdata.pd_control |= pd_DONTLENGTHEN;
+	DoSample3(&phdata, 0, 0);
+}
+
+static void GenerateFricative(const GenerateContext *c)
+{
+	PHONEME_LIST *p = c->p;
+	PHONEME_DATA phdata;
+
+	InterpretPhoneme(NULL, 0, p, c->list, &phdata, &generate_worddata);
+
+	if (p->synthflags & SFLAG_LENGTHEN)
+		DoSample3(&phdata, p->length, 0); // play it twice for [s:] etc.
+	DoSample3(&phdata, p->length, 0);
+}
+
+// Returns true when the stop is followed by a vowel, or by liquid + vowel.
+static bool VoicedStopOnset(const GenerateContext *c)
+{
+	const PHONEME_LIST *p = c->p;
+	const PHONEME_LIST *next = c->next;
+
+	if (next->type == phVOWEL) {
+		DoAmplitude(p->amp, NULL);
+		DoPitch(envelope_data[p->env], p->pitch1, p->pitch2);
+		return true;
+	}
+	if ((next->type == phLIQUID) && !next->newword) {
+		DoAmplitude(next->amp, NULL);
+		DoPitch(envelope_data[next->env], next->pitch1, next->pitch2);
+		return true;
+	}
+	if (last_pitch_cmd < 0) {
+		DoAmplitude(next->amp, NULL);
+		DoPitch(envelope_data[p->env], p->pitch1, p->pitch2);
+	}
+	return false;
+}
+
+static void VoicedStopPrevoicing(const GenerateContext *c, FMT_PARAMS *fmtp)
+{
+	PHONEME_LIST *p = c->p;
+	PHONEME_TAB *ph = p->ph;
+	PHONEME_DATA phdata;
+
+	if ((c->prev->type != phVOWEL) && !(ph->phflags & phPREVOICE)) {
+		if (p->synthflags & SFLAG_LENGTHEN)
+			DoPause(50, 0);
+		return;
+	}
+
+	// a period of voicing before the release
+	InterpretPhoneme(NULL, 0x01, p, c->list, &phdata, &generate_worddata);
+	fmtp->fmt_addr = phdata.sound_addr[pd_FMT];
+	fmtp->fmt_amp = phdata.sound_param[pd_FMT];
+
+	DoSpect2(ph, 0, fmtp, p, 0);
+	if (p->synthflags & SFLAG_LENGTHEN) {
+		DoPause(25, 1);
+		DoSpect2(ph, 0, fmtp, p, 0);
+	}
+}
+
+static void GenerateVoicedStop(const GenerateContext *c)
+{
+	PHONEME_LIST *p = c->p;
+	const PHONEME_LIST *next = c->next;
+	PHONEME_DATA phdata;
+	FMT_PARAMS fmtp;
+
+	memset(&fmtp, 0, sizeof(fmtp));
+	fmtp.fmt_control = pd_DONTLENGTHEN;
+
+	bool pre_voiced = VoicedStopOnset(c);
+	VoicedStopPrevoicing(c, &fmtp);
+
+	if (pre_voiced) {
+		// followed by a vowel, or liquid + vowel
+		StartSyllable();
+	} else
+		p->synthflags |= SFLAG_NEXT_PAUSE;
+	InterpretPhoneme(NULL, 0, p, c->list, &phdata, &generate_worddata);
+	fmtp.fmt_addr = phdata.sound_addr[pd_FMT];
+	fmtp.fmt_amp = phdata.sound_param[pd_FMT];
+	fmtp.wav_addr = phdata.sound_addr[pd_ADDWAV];
+	fmtp.wav_amp = phdata.sound_param[pd_ADDWAV];
+	DoSpect2(p->ph, 0, &fmtp, p, 0);
+
+	if ((p->newword == 0) && (c->next2->newword == 0)) {
+		if (next->type == phVFRICATIVE)
+			DoPause(20, 0);
+		if (next->type == phFRICATIVE)
+			DoPause(12, 0);
+	}
+}
+
+static void GenerateVoicedFricative(const GenerateContext *c)
+{
+	PHONEME_LIST *p = c->p;
+	const PHONEME_LIST *next = c->next;
+	PHONEME_DATA phdata;
+	FMT_PARAMS fmtp;
+
+	if (next->type == phVOWEL) {
+		DoAmplitude(p->amp, NULL);
+		DoPitch(envelope_data[p->env], p->pitch1, p->pitch2);
+	} else if (next->type == phLIQUID) {
+		DoAmplitude(next->amp, NULL);
+		DoPitch(envelope_data[next->env], next->pitch1, next->pitch2);
+	} else if (last_pitch_cmd < 0) {
+		DoAmplitude(p->amp, NULL);
+		DoPitch(envelope_data[p->env], p->pitch1, p->pitch2);
+	}
+
+	if ((next->type == phVOWEL) || ((next->type == phLIQUID) && (next->newword == 0))) // ?? test 14.Aug.2007
+		StartSyllable();
+	else
+		p->synthflags |= SFLAG_NEXT_PAUSE;
+	InterpretPhoneme(NULL, 0, p, c->list, &phdata, &generate_worddata);
+	memset(&fmtp, 0, sizeof(fmtp));
+	fmtp.std_length = phdata.pd_param[i_SET_LENGTH]*2;
+	fmtp.fmt_addr = phdata.sound_addr[pd_FMT];
+	fmtp.fmt_amp = phdata.sound_param[pd_FMT];
+	fmtp.wav_addr = phdata.sound_addr[pd_ADDWAV];
+	fmtp.wav_amp = phdata.sound_param[pd_ADDWAV];
+
+	if (p->synthflags & SFLAG_LENGTHEN)
+		DoSpect2(p->ph, 0, &fmtp, p, 0);
+	DoSpect2(p->ph, 0, &fmtp, p, 0);
+}
+
+static void GenerateNasal(const GenerateContext *c)
+{
+	PHONEME_LIST *p = c->p;
+	PHONEME_DATA phdata;
+	FMT_PARAMS fmtp;
+
+	memset(&fmtp, 0, sizeof(fmtp));
+	if (!(p->synthflags & SFLAG_SEQCONTINUE)) {
+		DoAmplitude(p->amp, NULL);
+		DoPitch(envelope_data[p->env], p->pitch1, p->pitch2);
+	}
+
+	if (c->prev->type == phNASAL)
+		last_frame = NULL;
+
+	InterpretPhoneme(NULL, 0, p, c->list, &phdata, &generate_worddata);
+	fmtp.std_length = phdata.pd_param[i_SET_LENGTH]*2;
+	fmtp.fmt_addr = phdata.sound_addr[pd_FMT];
+	fmtp.fmt_amp = phdata.sound_param[pd_FMT];
+
+	if (c->next->type == phVOWEL) {
+		StartSyllable();
+		DoSpect2(p->ph, 0, &fmtp, p, 0);
+	} else if (c->prev->type == phVOWEL && (p->synthflags & SFLAG_SEQCONTINUE))
+		DoSpect2(p->ph, 0, &fmtp, p, 0);
+	else {
+		last_frame = NULL; // only for nasal ?
+		DoSpect2(p->ph, 0, &fmtp, p, 0);
+		last_frame = NULL;
+	}
+}
+
+static void GenerateLiquid(const GenerateContext *c)
+{
+	PHONEME_LIST *p = c->p;
+	PHONEME_DATA phdata;
+	FMT_PARAMS fmtp;
+	int value;
+
+	memset(&fmtp, 0, sizeof(fmtp));
+	int modulation = (p->ph->phflags & phTRILL) ? 5 : 0;
+
+	if (!(p->synthflags & SFLAG_SEQCONTINUE)) {
+		DoAmplitude(p->amp, NULL);
+		DoPitch(envelope_data[p->env], p->pitch1, p->pitch2);
+	}
+
+	if (c->prev->type == phNASAL)
+		last_frame = NULL;
+
+	if (c->next->type == phVOWEL)
+		StartSyllable();
+	InterpretPhoneme(NULL, 0, p, c->list, &phdata, &generate_worddata);
+
+	if ((value = (phdata.pd_param[i_PAUSE_BEFORE] - p->prepause)) > 0)
+		DoPause(value, 1);
+	fmtp.std_length = phdata.pd_param[i_SET_LENGTH]*2;
+	fmtp.fmt_addr = phdata.sound_addr[pd_FMT];
+	fmtp.fmt_amp = phdata.sound_param[pd_FMT];
+	fmtp.wav_addr = phdata.sound_addr[pd_ADDWAV];
+	fmtp.wav_amp = phdata.sound_param[pd_ADDWAV];
+	DoSpect2(p->ph, 0, &fmtp, p, modulation);
+}
+
+// Returns true when the previous phoneme specifies the vowel start.
+static bool VowelStart(const GenerateContext *c, const PHONEME_DATA *phdata, FMT_PARAMS *fmtp)
+{
+	PHONEME_DATA phdata_prev;
+	bool vowelstart_prev = false;
+
+	if (((fmtp->fmt_addr = phdata->sound_addr[pd_VWLSTART]) != 0) && ((phdata->pd_control & pd_FORNEXTPH) == 0)) {
+		// a vowel start has been specified by the Vowel program
+		fmtp->fmt_length = phdata->sound_param[pd_VWLSTART];
+	} else if (c->prev->type != phPAUSE) {
+		// check the previous phoneme
+		InterpretPhoneme(NULL, 0, c->prev, c->list, &phdata_prev, NULL);
+		if (((fmtp->fmt_addr = phdata_prev.sound_addr[pd_VWLSTART]) != 0) && (phdata_prev.pd_control & pd_FORNEXTPH)) {
+			// a vowel start has been specified by the previous phoneme
+			vowelstart_prev = true;
+			fmtp->fmt2_lenadj = phdata_prev.sound_param[pd_VWLSTART];
+		}
+		fmtp->transition0 = phdata_prev.vowel_transition[0];
+		fmtp->transition1 = phdata_prev.vowel_transition[1];
+	}
+
+	if (fmtp->fmt_addr == 0) {
+		// use the default start for this vowel
+		fmtp->use_vowelin = 1;
+		fmtp->fmt_control = 1;
+		fmtp->fmt_addr = phdata->sound_addr[pd_FMT];
+	}
+
+	fmtp->fmt_amp = phdata->sound_param[pd_FMT];
+	return vowelstart_prev;
+}
+
+static void VowelEnvelopes(const PHONEME_LIST *p, const unsigned char **pitch_env, const unsigned char **amp_env)
+{
+	PHONEME_DATA phdata_tone;
+
+	*pitch_env = envelope_data[p->env];
+	*amp_env = NULL;
+	if (p->tone_ph == 0)
+		return;
+
+	InterpretPhoneme2WithData(p->tone_ph, TonePhoneme(p), &phdata_tone);
+	*pitch_env = GetEnvelope(phdata_tone.pitch_env);
+	if (phdata_tone.amp_env > 0)
+		*amp_env = GetEnvelope(phdata_tone.amp_env);
+}
+
+static int VowelModulation(int stress)
+{
+	if (stress <= 1)
+		return 1; // 16ths
+	if (stress >= 7)
+		return 3;
+	return 2;
+}
+
+static void VowelOnset(const GenerateContext *c, FMT_PARAMS *fmtp, bool vowelstart_prev, const unsigned char *pitch_env, const unsigned char *amp_env, int modulation)
+{
+	PHONEME_LIST *p = c->p;
+	PHONEME_TAB *ph = p->ph;
+	const PHONEME_LIST *prev = c->prev;
+
+	if (prev->type == phVSTOP || prev->type == phVFRICATIVE) {
+		DoAmplitude(p->amp, amp_env);
+		DoPitch(pitch_env, p->pitch1, p->pitch2); // don't use prevocalic rising tone
+		DoSpect2(ph, 1, fmtp, p, modulation);
+	} else if (prev->type == phLIQUID || prev->type == phNASAL) {
+		DoAmplitude(p->amp, amp_env);
+		DoSpect2(ph, 1, fmtp, p, modulation); // continue with pre-vocalic rising tone
+		DoPitch(pitch_env, p->pitch1, p->pitch2);
+	} else if (vowelstart_prev) {
+		// VowelStart from the previous phoneme, but not phLIQUID or phNASAL
+		DoPitch(envelope_data[PITCHrise], p->pitch2 - 15, p->pitch2);
+		DoAmplitude(p->amp-1, amp_env);
+		DoSpect2(ph, 1, fmtp, p, modulation); // continue with pre-vocalic rising tone
+		DoPitch(pitch_env, p->pitch1, p->pitch2);
+	} else {
+		if (!(p->synthflags & SFLAG_SEQCONTINUE)) {
+			DoAmplitude(p->amp, amp_env);
+			DoPitch(pitch_env, p->pitch1, p->pitch2);
+		}
+
+		DoSpect2(ph, 1, fmtp, p, modulation);
+	}
+}
+
+static void VowelEnd(const GenerateContext *c, const PHONEME_DATA *phdata, FMT_PARAMS *fmtp, int modulation)
+{
+	PHONEME_DATA phdata_next;
+	const PHONEME_LIST *next = c->next;
+
+	fmtp->fmt_addr = phdata->sound_addr[pd_FMT];
+	fmtp->fmt_amp = phdata->sound_param[pd_FMT];
+	fmtp->transition0 = 0;
+	fmtp->transition1 = 0;
+
+	if ((fmtp->fmt2_addr = phdata->sound_addr[pd_VWLEND]) != 0)
+		fmtp->fmt2_lenadj = phdata->sound_param[pd_VWLEND];
+	else if (next->type != phPAUSE) {
+		fmtp->fmt2_lenadj = 0;
+		InterpretPhoneme(NULL, 0, c->next, c->list, &phdata_next, NULL);
+
+		fmtp->use_vowelin = 1;
+		fmtp->transition0 = phdata_next.vowel_transition[2]; // always do vowel_transition, even if ph_VWLEND ??  consider [N]
+		fmtp->transition1 = phdata_next.vowel_transition[3];
+
+		if ((fmtp->fmt2_addr = phdata_next.sound_addr[pd_VWLEND]) != 0)
+			fmtp->fmt2_lenadj = phdata_next.sound_param[pd_VWLEND];
+	}
+
+	DoSpect2(c->p->ph, 2, fmtp, c->p, modulation);
+}
+
+static void GenerateVowel(const GenerateContext *c, bool done_phoneme_marker)
+{
+	PHONEME_LIST *p = c->p;
+	PHONEME_DATA phdata;
+	FMT_PARAMS fmtp;
+	const unsigned char *pitch_env;
+	const unsigned char *amp_env;
+
+	memset(&fmtp, 0, sizeof(fmtp));
+
+	InterpretPhoneme(NULL, 0, p, c->list, &phdata, &generate_worddata);
+	fmtp.std_length = phdata.pd_param[i_SET_LENGTH] * 2;
+	bool vowelstart_prev = VowelStart(c, &phdata, &fmtp);
+
+	VowelEnvelopes(p, &pitch_env, &amp_env);
+
+	StartSyllable();
+
+	int modulation = VowelModulation(p->stresslevel & 0xf);
+	VowelOnset(c, &fmtp, vowelstart_prev, pitch_env, amp_env, modulation);
+
+	if (option_phoneme_events && !done_phoneme_marker)
+		DoPhonemeEvent(p);
+
+	VowelEnd(c, &phdata, &fmtp, modulation);
+}
+
+static void GeneratePhoneme(const GenerateContext *c, bool done_phoneme_marker)
+{
+	switch (c->p->type)
+	{
+	case phPAUSE:
+		GeneratePause(c->p);
+		break;
+	case phSTOP:
+		GenerateStop(c);
+		break;
+	case phFRICATIVE:
+		GenerateFricative(c);
+		break;
+	case phVSTOP:
+		GenerateVoicedStop(c);
+		break;
+	case phVFRICATIVE:
+		GenerateVoicedFricative(c);
+		break;
+	case phNASAL:
+		GenerateNasal(c);
+		break;
+	case phLIQUID:
+		GenerateLiquid(c);
+		break;
+	case phVOWEL:
+		GenerateVowel(c, done_phoneme_marker);
+		break;
+	}
+}
+
+static void StartGenerate(void)
+{
+	pitch_length = 0;
+	amp_length = 0;
+	last_frame = NULL;
+	last_wcmdq = -1;
+	syllable_start = wcmdq_tail;
+	syllable_end = wcmdq_tail;
+	syllable_centre = -1;
+	last_pitch_cmd = -1;
+	generate_word_count = 0;
+	memset(&generate_worddata, 0, sizeof(generate_worddata));
+	DoPause(0, 0); // isolate from the previous clause
+}
+
+int Generate(PHONEME_LIST *ph_list, int *n_ph, bool resume)
 {
 	static int ix;
 	static int embedded_ix;
-	static int word_count;
-	PHONEME_LIST *p;
-	bool released;
-	int stress;
-	int modulation;
-	bool  pre_voiced;
-	int free_min;
-	int value;
-	const unsigned char *pitch_env = NULL;
-	const unsigned char *amp_env;
-	PHONEME_TAB *ph;
-	int use_ipa = 0;
-	int vowelstart_prev;
-	char phoneme_name[16];
-	static int sourceix = 0;
-
-	PHONEME_DATA phdata;
-	PHONEME_DATA phdata_prev;
-	PHONEME_DATA phdata_next;
-	PHONEME_DATA phdata_tone;
-	FMT_PARAMS fmtp;
-	static WORD_PH_DATA worddata;
-
-	if (option_phoneme_events & espeakINITIALIZE_PHONEME_IPA)
-		use_ipa = 1;
 
 #if USE_MBROLA
 	if (mbrola_name[0] != 0)
-		return MbrolaGenerate(ph_list,n_ph, resume);
+		return MbrolaGenerate(ph_list, n_ph, resume);
 #endif
 
 	if (resume == false) {
 		ix = 1;
 		embedded_ix = embedded_start;
-		word_count = 0;
-		pitch_length = 0;
-		amp_length = 0;
-		last_frame = NULL;
-		last_wcmdq = -1;
-		syllable_start = wcmdq_tail;
-		syllable_end = wcmdq_tail;
-		syllable_centre = -1;
-		last_pitch_cmd = -1;
-		memset(&worddata, 0, sizeof(worddata));
-		DoPause(0, 0); // isolate from the previous clause
+		StartGenerate();
 	}
 
 	while ((ix < (*n_ph)) && (ix < N_PHONEME_LIST-2)) {
-		p = &ph_list[ix];
+		GenerateContext c = { ph_list, &ph_list[ix], &ph_list[ix-1], &ph_list[ix+1], &ph_list[ix+2] };
 
-		if (p->type == phPAUSE)
-			free_min = 10;
-		else if (p->type != phVOWEL)
-			free_min = 15; // we need less Q space for non-vowels, and we need to generate phonemes after a vowel so that the pitch_length is filled in
-		else
-			free_min = MIN_WCMDQ;
-
-		if (WcmdqFree() <= free_min)
+		if (WcmdqFree() <= MinFreeWcmdq(c.p))
 			return 1; // wait
 
-		if(output_hooks && output_hooks->outputPhoSymbol)
-		{
-			char buf[30];
-			int dummy=0;
-			WritePhMnemonicWithStress(buf, p->ph, p, 0, &dummy);
+		NotifyPhonemeAlignment(c.p);
 
-			DoPhonemeAlignment(strdup(buf),p->type);
-		}
+		if (c.p->synthflags & SFLAG_EMBEDDED)
+			DoEmbedded(&embedded_ix, c.p->sourceix);
 
-		PHONEME_LIST *prev;
-		PHONEME_LIST *next;
-		PHONEME_LIST *next2;
-
-		prev = &ph_list[ix-1];
-		next = &ph_list[ix+1];
-		next2 = &ph_list[ix+2];
-
-		if (p->synthflags & SFLAG_EMBEDDED)
-			DoEmbedded(&embedded_ix, p->sourceix);
-
-		if (p->newword) {
-			if (((p->type == phVOWEL) && (translator->langopts.param[LOPT_WORD_MERGE] & 1)) ||
-			    (p->ph->phflags & phNOPAUSE)) {
-			} else
-				last_frame = NULL;
-
-			sourceix = (p->sourceix & 0x7ff) + clause_start_char;
-
-			if (p->newword & PHLIST_START_OF_SENTENCE)
-				DoMarker(espeakEVENT_SENTENCE, sourceix, 0, count_sentences); // start of sentence
-
-			if (p->newword & PHLIST_START_OF_WORD)
-				DoMarker(espeakEVENT_WORD, sourceix, p->sourceix >> 11, clause_start_word + word_count++); // NOTE, this count doesn't include multiple-word pronunciations in *_list. eg (of a)
-		}
+		if (c.p->newword)
+			DoNewWord(c.p);
 
 		EndAmplitude();
 
-		if ((p->prepause > 0) && !(p->ph->phflags & phPREVOICE))
-			DoPause(p->prepause, 1);
+		if ((c.p->prepause > 0) && !(c.p->ph->phflags & phPREVOICE))
+			DoPause(c.p->prepause, 1);
 
-		bool done_phoneme_marker = false;
-		if (option_phoneme_events && (p->ph->code != phonEND_WORD)) {
-			if ((p->type == phVOWEL) && (prev->type == phLIQUID || prev->type == phNASAL)) {
-				// For vowels following a liquid or nasal, do the phoneme event after the vowel-start
-			} else {
-				//WritePhMnemonic(phoneme_name, p->ph, p, use_ipa, NULL);
-				WritePhMnemonicWithStress(phoneme_name, p->ph, p, use_ipa, NULL);
-
-				DoPhonemeMarker(espeakEVENT_PHONEME, sourceix, 0, phoneme_name);
-				done_phoneme_marker = true;
-			}
-		}
-
-		switch (p->type)
-		{
-		case phPAUSE:
-			DoPause(p->length, 0);
-			p->std_length = p->ph->std_length;
-			break;
-		case phSTOP:
-			released = false;
-			ph = p->ph;
-			if (next->type == phVOWEL)
-				released = true;
-			else if (!next->newword) {
-				if (next->type == phLIQUID) released = true;
-			}
-			if (released == false)
-				p->synthflags |= SFLAG_NEXT_PAUSE;
-
-			if (ph->phflags & phPREVOICE) {
-				// a period of voicing before the release
-				memset(&fmtp, 0, sizeof(fmtp));
-				InterpretPhoneme(NULL, 0x01, p, ph_list, &phdata, &worddata);
-				fmtp.fmt_addr = phdata.sound_addr[pd_FMT];
-				fmtp.fmt_amp = phdata.sound_param[pd_FMT];
-
-				if (last_pitch_cmd < 0) {
-					DoAmplitude(next->amp, NULL);
-					DoPitch(envelope_data[p->env], next->pitch1, next->pitch2);
-				}
-
-				DoSpect2(ph, 0, &fmtp, p, 0);
-			}
-
-			InterpretPhoneme(NULL, 0, p, ph_list, &phdata, &worddata);
-			phdata.pd_control |= pd_DONTLENGTHEN;
-			DoSample3(&phdata, 0, 0);
-			break;
-		case phFRICATIVE:
-			InterpretPhoneme(NULL, 0, p, ph_list, &phdata, &worddata);
-
-			if (p->synthflags & SFLAG_LENGTHEN)
-				DoSample3(&phdata, p->length, 0); // play it twice for [s:] etc.
-			DoSample3(&phdata, p->length, 0);
-			break;
-		case phVSTOP:
-			ph = p->ph;
-			memset(&fmtp, 0, sizeof(fmtp));
-			fmtp.fmt_control = pd_DONTLENGTHEN;
-
-			pre_voiced = false;
-			if (next->type == phVOWEL) {
-				DoAmplitude(p->amp, NULL);
-				DoPitch(envelope_data[p->env], p->pitch1, p->pitch2);
-				pre_voiced = true;
-			} else if ((next->type == phLIQUID) && !next->newword) {
-				DoAmplitude(next->amp, NULL);
-				DoPitch(envelope_data[next->env], next->pitch1, next->pitch2);
-				pre_voiced = true;
-			} else {
-				if (last_pitch_cmd < 0) {
-					DoAmplitude(next->amp, NULL);
-					DoPitch(envelope_data[p->env], p->pitch1, p->pitch2);
-				}
-			}
-
-			if ((prev->type == phVOWEL) || (ph->phflags & phPREVOICE)) {
-				// a period of voicing before the release
-				InterpretPhoneme(NULL, 0x01, p, ph_list, &phdata, &worddata);
-				fmtp.fmt_addr = phdata.sound_addr[pd_FMT];
-				fmtp.fmt_amp = phdata.sound_param[pd_FMT];
-
-				DoSpect2(ph, 0, &fmtp, p, 0);
-				if (p->synthflags & SFLAG_LENGTHEN) {
-					DoPause(25, 1);
-					DoSpect2(ph, 0, &fmtp, p, 0);
-				}
-			} else {
-				if (p->synthflags & SFLAG_LENGTHEN)
-					DoPause(50, 0);
-			}
-
-			if (pre_voiced) {
-				// followed by a vowel, or liquid + vowel
-				StartSyllable();
-			} else
-				p->synthflags |= SFLAG_NEXT_PAUSE;
-			InterpretPhoneme(NULL, 0, p, ph_list, &phdata, &worddata);
-			fmtp.fmt_addr = phdata.sound_addr[pd_FMT];
-			fmtp.fmt_amp = phdata.sound_param[pd_FMT];
-			fmtp.wav_addr = phdata.sound_addr[pd_ADDWAV];
-			fmtp.wav_amp = phdata.sound_param[pd_ADDWAV];
-			DoSpect2(ph, 0, &fmtp, p, 0);
-
-			if ((p->newword == 0) && (next2->newword == 0)) {
-				if (next->type == phVFRICATIVE)
-					DoPause(20, 0);
-				if (next->type == phFRICATIVE)
-					DoPause(12, 0);
-			}
-			break;
-		case phVFRICATIVE:
-			if (next->type == phVOWEL) {
-				DoAmplitude(p->amp, NULL);
-				DoPitch(envelope_data[p->env], p->pitch1, p->pitch2);
-			} else if (next->type == phLIQUID) {
-				DoAmplitude(next->amp, NULL);
-				DoPitch(envelope_data[next->env], next->pitch1, next->pitch2);
-			} else {
-				if (last_pitch_cmd < 0) {
-					DoAmplitude(p->amp, NULL);
-					DoPitch(envelope_data[p->env], p->pitch1, p->pitch2);
-				}
-			}
-
-			if ((next->type == phVOWEL) || ((next->type == phLIQUID) && (next->newword == 0))) // ?? test 14.Aug.2007
-				StartSyllable();
-			else
-				p->synthflags |= SFLAG_NEXT_PAUSE;
-			InterpretPhoneme(NULL, 0, p, ph_list, &phdata, &worddata);
-			memset(&fmtp, 0, sizeof(fmtp));
-			fmtp.std_length = phdata.pd_param[i_SET_LENGTH]*2;
-			fmtp.fmt_addr = phdata.sound_addr[pd_FMT];
-			fmtp.fmt_amp = phdata.sound_param[pd_FMT];
-			fmtp.wav_addr = phdata.sound_addr[pd_ADDWAV];
-			fmtp.wav_amp = phdata.sound_param[pd_ADDWAV];
-
-			if (p->synthflags & SFLAG_LENGTHEN)
-				DoSpect2(p->ph, 0, &fmtp, p, 0);
-			DoSpect2(p->ph, 0, &fmtp, p, 0);
-			break;
-		case phNASAL:
-			memset(&fmtp, 0, sizeof(fmtp));
-			if (!(p->synthflags & SFLAG_SEQCONTINUE)) {
-				DoAmplitude(p->amp, NULL);
-				DoPitch(envelope_data[p->env], p->pitch1, p->pitch2);
-			}
-
-			if (prev->type == phNASAL)
-				last_frame = NULL;
-
-			InterpretPhoneme(NULL, 0, p, ph_list, &phdata, &worddata);
-			fmtp.std_length = phdata.pd_param[i_SET_LENGTH]*2;
-			fmtp.fmt_addr = phdata.sound_addr[pd_FMT];
-			fmtp.fmt_amp = phdata.sound_param[pd_FMT];
-
-			if (next->type == phVOWEL) {
-				StartSyllable();
-				DoSpect2(p->ph, 0, &fmtp, p, 0);
-			} else if (prev->type == phVOWEL && (p->synthflags & SFLAG_SEQCONTINUE))
-				DoSpect2(p->ph, 0, &fmtp, p, 0);
-			else {
-				last_frame = NULL; // only for nasal ?
-				DoSpect2(p->ph, 0, &fmtp, p, 0);
-				last_frame = NULL;
-			}
-
-			break;
-		case phLIQUID:
-			memset(&fmtp, 0, sizeof(fmtp));
-			modulation = 0;
-			if (p->ph->phflags & phTRILL)
-				modulation = 5;
-
-			if (!(p->synthflags & SFLAG_SEQCONTINUE)) {
-				DoAmplitude(p->amp, NULL);
-				DoPitch(envelope_data[p->env], p->pitch1, p->pitch2);
-			}
-
-			if (prev->type == phNASAL)
-				last_frame = NULL;
-
-			if (next->type == phVOWEL)
-				StartSyllable();
-			InterpretPhoneme(NULL, 0, p, ph_list, &phdata, &worddata);
-
-			if ((value = (phdata.pd_param[i_PAUSE_BEFORE] - p->prepause)) > 0)
-				DoPause(value, 1);
-			fmtp.std_length = phdata.pd_param[i_SET_LENGTH]*2;
-			fmtp.fmt_addr = phdata.sound_addr[pd_FMT];
-			fmtp.fmt_amp = phdata.sound_param[pd_FMT];
-			fmtp.wav_addr = phdata.sound_addr[pd_ADDWAV];
-			fmtp.wav_amp = phdata.sound_param[pd_ADDWAV];
-			DoSpect2(p->ph, 0, &fmtp, p, modulation);
-			break;
-		case phVOWEL:
-			ph = p->ph;
-			stress = p->stresslevel & 0xf;
-
-			memset(&fmtp, 0, sizeof(fmtp));
-
-			InterpretPhoneme(NULL, 0, p, ph_list, &phdata, &worddata);
-			fmtp.std_length = phdata.pd_param[i_SET_LENGTH] * 2;
-			vowelstart_prev = 0;
-
-			if (((fmtp.fmt_addr = phdata.sound_addr[pd_VWLSTART]) != 0) && ((phdata.pd_control & pd_FORNEXTPH) == 0)) {
-				// a vowel start has been specified by the Vowel program
-				fmtp.fmt_length = phdata.sound_param[pd_VWLSTART];
-			} else if (prev->type != phPAUSE) {
-				// check the previous phoneme
-				InterpretPhoneme(NULL, 0, prev, ph_list, &phdata_prev, NULL);
-				if (((fmtp.fmt_addr = phdata_prev.sound_addr[pd_VWLSTART]) != 0) && (phdata_prev.pd_control & pd_FORNEXTPH)) {
-					// a vowel start has been specified by the previous phoneme
-					vowelstart_prev = 1;
-					fmtp.fmt2_lenadj = phdata_prev.sound_param[pd_VWLSTART];
-				}
-				fmtp.transition0 = phdata_prev.vowel_transition[0];
-				fmtp.transition1 = phdata_prev.vowel_transition[1];
-			}
-
-			if (fmtp.fmt_addr == 0) {
-				// use the default start for this vowel
-				fmtp.use_vowelin = 1;
-				fmtp.fmt_control = 1;
-				fmtp.fmt_addr = phdata.sound_addr[pd_FMT];
-			}
-
-			fmtp.fmt_amp = phdata.sound_param[pd_FMT];
-
-			pitch_env = envelope_data[p->env];
-			amp_env = NULL;
-			if (p->tone_ph != 0) {
-				InterpretPhoneme2WithData(p->tone_ph, TonePhoneme(p), &phdata_tone);
-				pitch_env = GetEnvelope(phdata_tone.pitch_env);
-				if (phdata_tone.amp_env > 0)
-					amp_env = GetEnvelope(phdata_tone.amp_env);
-			}
-
-			StartSyllable();
-
-			modulation = 2;
-			if (stress <= 1)
-				modulation = 1; // 16ths
-			else if (stress >= 7)
-				modulation = 3;
-
-			if (prev->type == phVSTOP || prev->type == phVFRICATIVE) {
-				DoAmplitude(p->amp, amp_env);
-				DoPitch(pitch_env, p->pitch1, p->pitch2); // don't use prevocalic rising tone
-				DoSpect2(ph, 1, &fmtp, p, modulation);
-			} else if (prev->type == phLIQUID || prev->type == phNASAL) {
-				DoAmplitude(p->amp, amp_env);
-				DoSpect2(ph, 1, &fmtp, p, modulation); // continue with pre-vocalic rising tone
-				DoPitch(pitch_env, p->pitch1, p->pitch2);
-			} else if (vowelstart_prev) {
-				// VowelStart from the previous phoneme, but not phLIQUID or phNASAL
-				DoPitch(envelope_data[PITCHrise], p->pitch2 - 15, p->pitch2);
-				DoAmplitude(p->amp-1, amp_env);
-				DoSpect2(ph, 1, &fmtp, p, modulation); // continue with pre-vocalic rising tone
-				DoPitch(pitch_env, p->pitch1, p->pitch2);
-			} else {
-				if (!(p->synthflags & SFLAG_SEQCONTINUE)) {
-					DoAmplitude(p->amp, amp_env);
-					DoPitch(pitch_env, p->pitch1, p->pitch2);
-				}
-
-				DoSpect2(ph, 1, &fmtp, p, modulation);
-			}
-
-			if ((option_phoneme_events) && (done_phoneme_marker == false)) {
-				//WritePhMnemonic(phoneme_name, p->ph, p, use_ipa, NULL);
-				WritePhMnemonicWithStress(phoneme_name, p->ph, p, use_ipa, NULL);
-
-				DoPhonemeMarker(espeakEVENT_PHONEME, sourceix, 0, phoneme_name);
-			}
-
-			fmtp.fmt_addr = phdata.sound_addr[pd_FMT];
-			fmtp.fmt_amp = phdata.sound_param[pd_FMT];
-			fmtp.transition0 = 0;
-			fmtp.transition1 = 0;
-
-			if ((fmtp.fmt2_addr = phdata.sound_addr[pd_VWLEND]) != 0)
-				fmtp.fmt2_lenadj = phdata.sound_param[pd_VWLEND];
-			else if (next->type != phPAUSE) {
-				fmtp.fmt2_lenadj = 0;
-				InterpretPhoneme(NULL, 0, next, ph_list, &phdata_next, NULL);
-
-				fmtp.use_vowelin = 1;
-				fmtp.transition0 = phdata_next.vowel_transition[2]; // always do vowel_transition, even if ph_VWLEND ??  consider [N]
-				fmtp.transition1 = phdata_next.vowel_transition[3];
-
-				if ((fmtp.fmt2_addr = phdata_next.sound_addr[pd_VWLEND]) != 0)
-					fmtp.fmt2_lenadj = phdata_next.sound_param[pd_VWLEND];
-			}
-
-			DoSpect2(ph, 2, &fmtp, p, modulation);
-			break;
-		}
+		bool done_phoneme_marker = DoPhonemeEventBeforePhoneme(&c);
+		GeneratePhoneme(&c, done_phoneme_marker);
 		ix++;
 	}
 	EndPitch(1);
