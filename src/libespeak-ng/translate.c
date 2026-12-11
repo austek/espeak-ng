@@ -1517,12 +1517,12 @@ static void InitClauseScan(ClauseScan *s)
 	s->ix = 3;
 	s->prev_in = ' ';
 
-	s->words[0].start = s->ix;
+	s->words[0].start = (unsigned short)s->ix;
 	s->words[0].flags = 0;
-	s->words[0].length = CalcWordLength(s->source_index, s->charix_top, s->charix, s->words, 0);
+	s->words[0].length = (unsigned char)CalcWordLength(s->source_index, s->charix_top, s->charix, s->words, 0);
 }
 
-static void ReadNextChar(Translator *tr, ClauseScan *s)
+static void ReadNextChar(const Translator *tr,ClauseScan *s)
 {
 	s->prev_out2 = s->prev_out;
 	utf8_in2(&s->prev_out, &s->sbuf[s->ix-1], 1);
@@ -1579,7 +1579,7 @@ static bool HandleEmbedded(ClauseScan *s)
 	return true;
 }
 
-static void ApplySayAsKey(Translator *tr, ClauseScan *s)
+static void ApplySayAsKey(const Translator *tr,ClauseScan *s)
 {
 	if ((option_sayas2 != SAYAS_KEY) || (s->c == ' '))
 		return;
@@ -1944,15 +1944,21 @@ static void ApostropheAsQuote(ClauseScan *s)
 	s->c = ' ';
 }
 
+// The apostrophe is part of the word: between two letters, in an abbreviation (eg. u.s.a.'s),
+// or at the start or end of a word when the language allows it.
+static bool ApostropheInWord(const Translator *tr, const ClauseScan *s)
+{
+	if (((s->prev_in == '.' && s->next_in == 's') || iswalnum(s->prev_in)) && IsAlpha(s->next_in))
+		return true;
+	if ((tr->langopts.param[LOPT_APOSTROPHE] & 1) && IsAlpha(s->next_in))
+		return true;
+	return (tr->langopts.param[LOPT_APOSTROPHE] & 2) && IsAlpha(s->prev_in);
+}
+
 static void ScanApostrophe(const Translator *tr, ClauseScan *s)
 {
-	if (((s->prev_in == '.' && s->next_in == 's') || iswalnum(s->prev_in)) && IsAlpha(s->next_in)) {
-		// between two letters, or in an abbreviation (eg. u.s.a.'s). Consider the apostrophe as part of the word
+	if (ApostropheInWord(tr, s))
 		s->single_quoted = false;
-	} else if ((tr->langopts.param[LOPT_APOSTROPHE] & 1) && IsAlpha(s->next_in))
-		s->single_quoted = false; // apostrophe at start of word is part of the word
-	else if ((tr->langopts.param[LOPT_APOSTROPHE] & 2) && IsAlpha(s->prev_in))
-		s->single_quoted = false; // apostrophe at end of word is part of the word
 	else if ((wcschr(tr->char_plus_apostrophe, s->prev_in) != 0) && (s->prev_out2 == ' ')) {
 		// consider single character plus apostrophe as a word
 		s->single_quoted = false;
@@ -2059,7 +2065,7 @@ static void CommitWord(ClauseScan *s)
 	}
 	if (s->alpha_count == 0)
 		s->all_upper_case &= ~FLAG_ALL_UPPER;
-	w->pre_pause = pre_pause;
+	w->pre_pause = (unsigned char)pre_pause;
 	w->flags |= (s->all_upper_case | s->word_flags | word_emphasis);
 
 	if (pre_pause > 0) {
@@ -2073,9 +2079,9 @@ static void CommitWord(ClauseScan *s)
 	}
 
 	s->word_count++;
-	s->words[s->word_count].start = s->ix;
+	s->words[s->word_count].start = (unsigned short)s->ix;
 	s->words[s->word_count].flags = 0;
-	s->words[s->word_count].length = CalcWordLength(s->source_index, s->charix_top, s->charix, s->words, s->word_count);
+	s->words[s->word_count].length = (unsigned char)CalcWordLength(s->source_index, s->charix_top, s->charix, s->words, s->word_count);
 
 	s->word_flags = s->next_word_flags;
 	s->next_word_flags = 0;
@@ -2097,7 +2103,7 @@ static bool EndWord(ClauseScan *s)
 		s->next_word_flags |= FLAG_MULTIPLE_SPACES; // tab or newline, not a simple space
 
 	if (s->space_inserted)
-		s->words[s->word_count].length = CountWordChars(s);
+		s->words[s->word_count].length = (unsigned char)CountWordChars(s);
 
 	s->source_index_word = s->source_index;
 
@@ -2183,7 +2189,7 @@ static void JoinThousands(const Translator *tr, int *ix, char *word)
 {
 	char number_buf[150];
 	char *pn = number_buf;
-	char *pw = word;
+	const char *pw = word;
 
 	while (pn < &number_buf[sizeof(number_buf)-20]) {
 		if (iswdigit(*pw))
@@ -2193,7 +2199,7 @@ static void JoinThousands(const Translator *tr, int *ix, char *word)
 			pw += 2;
 			(*ix)++; // skip "word"
 		} else {
-			int nx = pw - word;
+			int nx = (int)(pw - word);
 			memset(word, ' ', nx);
 			nx = pn - number_buf;
 			memcpy(word, number_buf, nx);
@@ -2225,10 +2231,10 @@ static char *AddNumberGroupBreak(const Translator *tr, const ClauseScan *s, int 
 }
 
 // Word is entirely digits: insert commas and break into 3 digit "words".
-static void BuildNumberParts(const Translator *tr, ClauseScan *s, int ix, char *word, int n_digits, NumberParts *np)
+static void BuildNumberParts(const Translator *tr, ClauseScan *s, int ix, const char *word, int n_digits, NumberParts *np)
 {
 	int nw = 0;
-	char *pw = word;
+	const char *pw = word;
 	char *pn = &np->buf[3];
 	int nx = n_digits;
 
@@ -2240,13 +2246,13 @@ static void BuildNumberParts(const Translator *tr, ClauseScan *s, int ix, char *
 		s->words[ix].flags |= FLAG_INDIVIDUAL_DIGITS;
 
 	while (pn < &np->buf[sizeof(np->buf)-20] && nw < N_CLAUSE_WORDS-2) {
-		int c = *pw++;
-		if (!IsDigit09(c) && (c != tr->langopts.decimal_sep))
+		char c = *pw++;
+		if (!IsDigit09((unsigned char)c) && ((unsigned char)c != tr->langopts.decimal_sep))
 			break;
 
 		*pn++ = c;
 		nx--;
-		if ((nx > 0) && (tr->langopts.break_numbers & (1U << nx))) {
+		if ((nx > 0) && (nx < 32) && (tr->langopts.break_numbers & (1U << nx))) {
 			pn = AddNumberGroupBreak(tr, s, ix, np, pn, nw, nx);
 			nw++;
 		}
@@ -2273,8 +2279,11 @@ static int TranslateNumberParts(Translator *tr, ClauseScan *s, int ix, NumberPar
 		// keep wflags for each part, for FLAG_HYPHEN_AFTER
 		dict_flags = TranslateWord2(tr, pw, &np->wtab[nw], np->wtab_count - nw, s->words[ix].pre_pause);
 		nw++;
-		while (pw < np->end && *pw++ != ' ')
-			;
+		while (pw < np->end) {
+			char c = *pw++;
+			if (c == ' ')
+				break;
+		}
 		s->words[ix].pre_pause = 0;
 	}
 	return dict_flags;
@@ -2289,12 +2298,12 @@ static int TranslateNumberWord(Translator *tr, ClauseScan *s, int ix, char *word
 }
 
 // redo the word, speaking single letters
-static void SpellWord(Translator *tr, ClauseScan *s, int ix, char *word)
+static void SpellWord(Translator *tr, ClauseScan *s, int ix, const char *word)
 {
 	char number_buf[150];
 	int c_temp;
 
-	for (char *pw = word; *pw != ' ';) {
+	for (const char *pw = word; *pw != ' ';) {
 		memset(number_buf, 0, sizeof(number_buf));
 		memset(number_buf+1, ' ', 9);
 		int nx = utf8_in(&c_temp, pw);
@@ -2311,7 +2320,7 @@ static int TranslateSingleWord(Translator *tr, ClauseScan *s, int ix, char *word
 	int dict_flags = TranslateWord2(tr, word, &s->words[ix], s->word_count - ix, s->words[ix].pre_pause);
 
 	if (pre_pause > s->words[ix+1].pre_pause) {
-		s->words[ix+1].pre_pause = pre_pause;
+		s->words[ix+1].pre_pause = (unsigned char)pre_pause;
 		pre_pause = 0;
 	}
 
@@ -2431,6 +2440,7 @@ static void TranslateWholeClause(Translator *tr)
 	FinishScan(tr, &s, terminator);
 	TranslateClauseWords(tr, &s, terminator, &clause_pause, &tone);
 	EndClause(&s, terminator, clause_pause, tone, starts_sentence);
+	tr->clause_end = NULL;
 }
 
 // A piece ends before a word, if one starts within the limit.
