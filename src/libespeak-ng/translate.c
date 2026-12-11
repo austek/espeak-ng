@@ -655,10 +655,14 @@ static int TranslatePhonemeInput(char *word)
 
 static void CopyWordText(WordTranslation *w)
 {
-	int c2;
 	int ix = 0;
 
-	while (((c2 = w->copy[ix] = w->word[ix]) != ' ') && (c2 != 0) && (ix < N_WORD_BYTES)) ix++;
+	for (;;) {
+		char ch = w->copy[ix] = w->word[ix];
+		if ((ch == ' ') || (ch == 0) || (ix >= N_WORD_BYTES))
+			break;
+		ix++;
+	}
 	w->copy_len = ix;
 }
 
@@ -2046,15 +2050,21 @@ static void ApostropheAsQuote(ClauseScan *s)
 	s->c = ' ';
 }
 
+// The apostrophe is part of the word: between two letters, in an abbreviation (eg. u.s.a.'s),
+// or at the start or end of a word when the language allows it.
+static bool ApostropheInWord(const Translator *tr, const ClauseScan *s)
+{
+	if (((s->prev_in == '.' && s->next_in == 's') || iswalnum(s->prev_in)) && IsAlpha(s->next_in))
+		return true;
+	if ((tr->langopts.param[LOPT_APOSTROPHE] & 1) && IsAlpha(s->next_in))
+		return true;
+	return (tr->langopts.param[LOPT_APOSTROPHE] & 2) && IsAlpha(s->prev_in);
+}
+
 static void ScanApostrophe(const Translator *tr, ClauseScan *s)
 {
-	if (((s->prev_in == '.' && s->next_in == 's') || iswalnum(s->prev_in)) && IsAlpha(s->next_in)) {
-		// between two letters, or in an abbreviation (eg. u.s.a.'s). Consider the apostrophe as part of the word
+	if (ApostropheInWord(tr, s))
 		s->single_quoted = false;
-	} else if ((tr->langopts.param[LOPT_APOSTROPHE] & 1) && IsAlpha(s->next_in))
-		s->single_quoted = false; // apostrophe at start of word is part of the word
-	else if ((tr->langopts.param[LOPT_APOSTROPHE] & 2) && IsAlpha(s->prev_in))
-		s->single_quoted = false; // apostrophe at end of word is part of the word
 	else if ((wcschr(tr->char_plus_apostrophe, s->prev_in) != 0) && (s->prev_out2 == ' ')) {
 		// consider single character plus apostrophe as a word
 		s->single_quoted = false;
@@ -2342,13 +2352,13 @@ static void BuildNumberParts(const Translator *tr, ClauseScan *s, int ix, char *
 		s->words[ix].flags |= FLAG_INDIVIDUAL_DIGITS;
 
 	while (pn < &np->buf[sizeof(np->buf)-20] && nw < N_CLAUSE_WORDS-2) {
-		int c = *pw++;
-		if (!IsDigit09(c) && (c != tr->langopts.decimal_sep))
+		char c = *pw++;
+		if (!IsDigit09((unsigned char)c) && ((unsigned char)c != tr->langopts.decimal_sep))
 			break;
 
 		*pn++ = c;
 		nx--;
-		if ((nx > 0) && (tr->langopts.break_numbers & (1U << nx))) {
+		if ((nx > 0) && (nx < 32) && (tr->langopts.break_numbers & (1U << nx))) {
 			pn = AddNumberGroupBreak(tr, s, ix, np, pn, nw, nx);
 			nw++;
 		}
