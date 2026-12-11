@@ -40,8 +40,8 @@ extern "C"
 #define N_WORD_PHONEMES  200 // max phonemes in a word
 #define N_WORD_BYTES     160 // max bytes for the UTF8 characters in a word
 #define N_PHONEME_BYTES  160 // max bytes for a phoneme
-#define N_CLAUSE_WORDS   300 // max words in a clause
 #define N_TR_SOURCE      800 // the source text of a single clause (UTF8 bytes)
+#define N_CLAUSE_WORDS   (N_TR_SOURCE / 2 + 2) // words in a clause: N_TR_SOURCE/2 at most, plus an end entry
 
 #define N_RULE_GROUP2    120 // max num of two-letter rule chains
 #define N_HASH_DICT     1024
@@ -86,6 +86,7 @@ extern "C"
 #define FLAG_VERB             0x10 // pronunciation for verb
 #define FLAG_NOUN             0x20 // pronunciation for noun
 #define FLAG_PAST             0x40 // pronunciation for past tense
+#define FLAG_NO_BREAK         0x80 // a '.' after this word does not end the clause
 #define FLAG_VERB_EXT        0x100 // extend the 'verb follows'
 #define FLAG_CAPITAL         0x200 // pronunciation if initial letter is upper case
 #define FLAG_ALLCAPS         0x400 // only if the word is all capitals
@@ -483,8 +484,11 @@ typedef struct {
 #define NUM2_OMIT_1_HUNDRED_ONLY   0x00020000 // omit "one" before hundred only if there are no previous digits
 #define NUM2_ORDINAL_AND_THOUSANDS 0x00040000 // same variant for ordinals and thousands (#o = #a)
 #define NUM2_ORDINAL_DROP_VOWEL    0x00080000 // drop final vowel from cardial number before adding ordinal suffix (currently only tens and units)
-#define NUM2_ZERO_TENS             0x00100000 // say zero tens
+#define NUM2_ZERO_TENS             0x00100000 // say zero once for each run of skipped places after higher digits
 #define NUM2_FRACTION_FEMININE     0x00200000 // use feminine units in decimal fractions
+#define NUM2_ENGLISH_ORDINAL_SUFFIX 0x00400000 // an ordinal suffix (st nd rd th) is only used if it is the one for the number
+#define NUM2_CURRENCY_AFTER        0x00800000 // say a currency symbol after the number it precedes
+#define NUM2_ONE_TEN               0x01000000 // say "one" before tens of 10 to 19 that follow higher digits
 
 #define NUM2_THOUSANDPLEX_VAR_THOUSANDS 0x00000002
 #define NUM2_THOUSANDPLEX_VAR_MILLIARDS 0x00000008
@@ -648,6 +652,7 @@ extern wchar_t option_punctlist[N_PUNCTLIST];  // which punctuation characters t
 extern Translator *translator;
 extern Translator *translator2;
 extern Translator *translator3;
+extern Translator *translator4;
 extern char dictionary_name[40];
 extern espeak_ng_TEXT_DECODER *p_decoder;
 extern int dictionary_skipwords;
@@ -665,6 +670,7 @@ const ALPHABET *AlphabetFromChar(int c);
 Translator *SelectTranslator(const char *name);
 int SetTranslator2(const char *name);
 int SetTranslator3(const char *name);
+int SetTranslator4(const char *name);
 void DeleteTranslator(Translator *tr);
 void ProcessLanguageOptions(LANGUAGE_OPTIONS *langopts);
 
@@ -673,6 +679,10 @@ void print_dictionary_flags(unsigned int *flags, char *buf, int buf_len);
 int TranslateWord(Translator *tr, char *word1, WORD_TAB *wtab, char *word_out);
 void TranslateClause(Translator *tr, int *tone, char **voice_change);
 void TranslateClauseWithTerminator(Translator *tr, int *tone_out, char **voice_change, int *terminator_out);
+/* True while pieces of the last clause still wait for another TranslateClause() call. */
+bool ClauseIsPending(void);
+bool ClauseIsContinued(void);
+void DiscardPendingClause(void);
 
 void SetVoiceStack(espeak_VOICE *v, const char *variant_name);
 

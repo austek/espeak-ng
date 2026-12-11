@@ -120,6 +120,7 @@ static const MNEM_TAB mnem_flags[] = {
 	{ "$verb",       0x24 }, // use this pronunciation when its a verb
 	{ "$noun",       0x25 }, // use this pronunciation when its a noun
 	{ "$past",       0x26 }, // use this pronunciation when its past tense
+	{ "$nobreak",    0x27 }, // a '.' after this word does not end the clause
 	{ "$verbextend", 0x28 }, // extend influence of 'verb follows'
 	{ "$capital",    0x29 }, // use this pronunciation if initial letter is upper case
 	{ "$allcaps",    0x2a }, // use this pronunciation if initial letter is upper case
@@ -509,7 +510,9 @@ static int compile_line(CompileContext *ctx, char *linebuf, char *dict_line, int
 			}
 		}
 
-		if ((c == '/') && (p[1] == '/') && (multiple_words == 0))
+		// multiple_words stays set after the closing ) of a multi-word entry,
+		// where step is past LINE_PARSER_MULTIPLE_WORDS
+		if ((c == '/') && (p[1] == '/') && (multiple_words == 0 || step > LINE_PARSER_MULTIPLE_WORDS))
 			c = '\n'; // "//" treat comment as end of line
 
 		switch (step)

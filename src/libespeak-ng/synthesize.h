@@ -32,7 +32,7 @@ extern "C"
 
 #define espeakINITIALIZE_PHONEME_IPA 0x0002 // move this to speak_lib.h, after eSpeak version 1.46.02
 
-#define N_PHONEME_LIST 1000 // enough for source[N_TR_SOURCE] full of text, else it will truncate
+#define N_PHONEME_LIST 1000 // a longer clause is synthesized in pieces
 
 #define N_SEQ_FRAMES  25 // max frames in a spectrum sequence (real max is ablut 8)
 #define STEPSIZE      64 // 2.9mS at 22 kHz sample rate
@@ -397,6 +397,7 @@ extern PHONEME_TAB *phoneme_tab[N_PHONEME_TAB];
 extern int n_phoneme_list;
 extern PHONEME_LIST phoneme_list[N_PHONEME_LIST+1];
 extern unsigned int embedded_list[];
+extern int embedded_start;
 
 extern const unsigned char env_fall[128];
 
@@ -425,7 +426,7 @@ extern intptr_t wcmdq[N_WCMDQ][4];
 extern int wcmdq_head;
 extern int wcmdq_tail;
 
-void MarkerEvent(int type, unsigned int char_position, int value, int value2, unsigned char *out_ptr);
+void MarkerEvent(int type, unsigned int char_position, int value, int value2, const unsigned char *out_ptr);
 
 extern unsigned char *wavefile_data;
 extern int samplerate;
@@ -439,6 +440,7 @@ extern short echo_buf[N_ECHO_BUF];
 void SynthesizeInit(void);
 int  Generate(PHONEME_LIST *phoneme_list, int *n_ph, bool resume);
 int  SpeakNextClause(int control);
+void ApplyPendingVoiceChange(void);
 void SetSpeed(int control);
 void SetEmbedded(int control, int value);
 int FormantTransition2(frameref_t *seq, int *n_frames, unsigned int data1, unsigned int data2, PHONEME_TAB *other_ph, int which);

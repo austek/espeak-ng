@@ -23,6 +23,67 @@ test_phon en "b'i: b'i: b'i: b'i: b'i: b'i:" "b b b b b b"
 test_phon en "aI; aI; aI; aI; aI; 'aI" "I I I I I I"
 test_phon en "t'Ild@ t'Ild@ t'Ild@" "~ ~ ~ ~ ~ ~"
 
+# a clause too long for the phoneme list is still read to its end
+# https://github.com/espeak-ng/espeak-ng/issues/2158
+echo "testing a clause longer than the phoneme list"
+thousands=$(ESPEAK_DATA_PATH=$PWD LD_LIBRARY_PATH=src:${LD_LIBRARY_PATH} \
+	src/espeak-ng -xq -v en "$(printf '9999 %.0s' $(seq 150))" | grep -o "T'aUz@nd" | wc -l)
+test $thousands -eq 150 || exit 1
+
+echo "testing a clause which just fits the phoneme list is not split"
+lines=$(ESPEAK_DATA_PATH=$PWD LD_LIBRARY_PATH=src:${LD_LIBRARY_PATH} \
+	src/espeak-ng -xq -v en "$(printf '9999 %.0s' $(seq 32))ok" | wc -l)
+test $lines -eq 1 || exit 1
+
+echo "testing say-as after the first piece of a clause, with capitals pitch"
+ESPEAK_DATA_PATH=$PWD LD_LIBRARY_PATH=src:${LD_LIBRARY_PATH} \
+	src/espeak-ng -xq -m -k20 -v en "One $(printf '9999 %.0s' $(seq 45))two <say-as interpret-as=\"characters\">cat</say-as>" \
+	| grep -qF "s,i:_|,eI_|t'i:" || exit 1
+
+echo "testing a run of another language which is longer than the phoneme list"
+run=$(ESPEAK_DATA_PATH=$PWD LD_LIBRARY_PATH=src:${LD_LIBRARY_PATH} \
+	src/espeak-ng -xq -v he "$(printf 'WWW %.0s' $(seq 90))")
+words=$(echo "$run" | grep -o "d,Vb@Lj,u:d,Vb@Lj,u:d'Vb@Lj,u:" | wc -l)
+test $words -eq 90 || exit 1
+switches=$(echo "$run" | grep -o "(en)" | wc -l)
+returns=$(echo "$run" | grep -o "(he)" | wc -l)
+test $switches -gt 1 -a $returns -ge $((switches - 1)) || exit 1
+
+echo "testing a split Mandarin clause does not restart its tones"
+tones=$(ESPEAK_DATA_PATH=$PWD LD_LIBRARY_PATH=src:${LD_LIBRARY_PATH} \
+	src/espeak-ng -xq -v cmn "中 $(printf 'WWW %.0s' $(seq 100))" | grep -o "55" | wc -l)
+test $tones -eq 1 || exit 1
+
+echo "testing a split Vietnamese clause only falls at its end"
+tones=$(ESPEAK_DATA_PATH=$PWD LD_LIBRARY_PATH=src:${LD_LIBRARY_PATH} \
+	src/espeak-ng -xq -v vi "$(printf 'WWW %.0s' $(seq 80))" | grep -o "e7k" | wc -l)
+test $tones -eq 1 || exit 1
+
+echo "testing a spelled word which starts near the end of the phoneme list"
+word=$(printf 'бвгджзклмн%.0s' $(seq 6))
+letters=$(ESPEAK_DATA_PATH=$PWD LD_LIBRARY_PATH=src:${LD_LIBRARY_PATH} \
+	src/espeak-ng -xq -v de "$(printf '99 %.0s' $(seq 75))la la la la $word la" \
+	| grep -o "ky:R" | wc -l)
+test $letters -eq 60 || exit 1
+
+echo "testing a clause which only overflows after phonemes are inserted"
+ESPEAK_DATA_PATH=$PWD LD_LIBRARY_PATH=src:${LD_LIBRARY_PATH} \
+	src/espeak-ng -xq -v vi "$(printf '9999 %.0s' $(seq 39))la" \
+	| grep -qF "l'a:7" || exit 1
+
+echo "testing a long decimal which starts near the end of the phoneme list"
+digits=$(ESPEAK_DATA_PATH=$PWD LD_LIBRARY_PATH=src:${LD_LIBRARY_PATH} \
+	src/espeak-ng -xq -v fi "$(printf '9999 %.0s' $(seq 19))8888888888,8888888888 la" \
+	| grep -o ahdeks | wc -l)
+test $digits -eq 20 || exit 1
+
+echo "testing a long number which starts near the end of the phoneme list"
+number=$(ESPEAK_DATA_PATH=$PWD LD_LIBRARY_PATH=src:${LD_LIBRARY_PATH} \
+	src/espeak-ng -xq -v en "$(printf '7%.0s' $(seq 32))")
+ESPEAK_DATA_PATH=$PWD LD_LIBRARY_PATH=src:${LD_LIBRARY_PATH} \
+	src/espeak-ng -xq -v en "$(printf '9999 %.0s' $(seq 29))cat cat cat cat $(printf '7%.0s' $(seq 32)) end" \
+	| tr -d '\n' | grep -qF "$(echo $number)" || exit 1
+
 # Dutch -tie before the second part of a compound
 test_phon nl "se:l'Eksiv,Akj@" "selectievakje"
 test_phon nl "k,OnfiQyr'a:tsisx,Erm" "configuratiescherm"
@@ -66,8 +127,15 @@ test_phon hi "ka:n'u:n" "कानून"
 test_phon en "k'apIt@Lz" "capitals"
 
 # bug: https://github.com/espeak-ng/espeak-ng/issues/824
-test_phon ru "(en)s'i:(ru) n'ol; t'otS;ka# v'os;I3m;d;is;ats;'ejm m;,IlI;'onV#f_! p;,Its'ot SE#z;d;is;'jatd;'evI3t; t'ys;itS;_! dv;'es;t;I p;Vd;d;Is;'jattR;'i p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I V#d;'in_ p@-rV#ts'Ent dv;'es;t;I t'otS;ka# t@-r;'i_:tsat;S'Es;t; t'ys;itS;_! vOs;Ims'ot s;Imn'A_:tsVt; p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# dv;'e t'ys;itS;i d;iv;Itn'A_:tsVt; p@-rV#ts'Ent dv;'es;t;I V#d;'in_ t'otS;ka# n'ol; tR;'iv'os;im;_!s;'ejm d;'evI3t;S'Es;t;_!tR;'i p@-rV#ts'Ent dv'A (en)s'i:(ru) V#d;'in_ t'otS;ka# n'ol; tR;'iv'os;im;_!s;'ejm d;'evI3t;S'Es;t;_!tR;'i p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I V#d;'in_ p@-rV#ts'Ent dv;'es;t;I t'otS;ka# tS;it'yr;ista# d;iv;Itn'A_:tsVt; t'ys;itS;_! S,E#s;t;s'ot t@-r;'i_:tsat;s;'ejm p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# n'ol;dv'A_! tR;'is;'ejm_!p;'At; p@-rV#ts'Ent dv'A_:tsVt; (en)s'i:(ru) p@-rV#ts'Ent dv;'es;t;I t'otS;ka# t@-r;'i_:tsVt; t'ys;itS;_! v'os;I3m;d;is;ats;'ejm p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# n'ol;tS;It'yR;I_! p;'At;Vd;'in__!tS;It'yR;I p@-rV#ts'Ent dv;'es;t;I t'otS;ka# p;,Its'ot v'os;I3m;d;is;atdv;'e t'ys;itS;i_! s;,Ims'ot t@-r;'i_:tsat;d;'evI3t; p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# dv;'es;t;I SE#stn'AttsVt; t'ys;itS;_! d;Iv;its'ot s'o@-rV#kdv'A p@-rV#ts'Ent dv;'es;t;I t'otS;ka# s;,Ims'ot p;Vd;d;Is;'jat t'ys;itS;_! p;,Its'ot d;iv;In'ostOtR;'i p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# tS;it'yr;ista# s;'em;d;is;Vt t'ys;itS;_! t@-r;'ista# v'os;im; p@-rV#ts'Ent dv;'es;t;I t'otS;ka# n'ol;d;'evI3t;_! p;'at;n'ol;_!dv'A p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# st'o s'o@-rV#kdv;'e t'ys;itS;i_! p;,Its'ot s;Imn'A_:tsVt; p@-rV#ts'Ent dv;'es;t;I
-dv'A (en)s'i:(ru) v'os;im; t'otS;ka# vOs;Ims'ot dv'A_:tsat;d;'evI3t; t'ys;itS;_! s;,Ims'ot SE#z;d;is;'jatv'os;im; p@-rV#ts'Ent dv'A_:tsVt; (en)s'i:(ru) p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv'A (en)s'i:(ru) p;'At; t'otS;ka# S,E#s;t;s'ot SE#z;d;is;'jatd;'evI3t; t'ys;itS;_! s'o@-rV#kV#d;'in_ p@-rV#ts'Ent dv'A_:tsVt; tS;It'yR;I t'otS;ka# p;Vd;d;Is;'jatd;'evI3t; t'ys;itS;_! S,E#s;t;s'ot d;iv;In'ostOd;'evI3t; p@-rV#ts'Ent dv'A (en)s'i:(ru) d;'es;It; t'otS;ka# dv'A m;,IlI;'ona#_! S,E#s;t;s'ot p;Vd;d;Is;'jatdv;'e t'ys;itS;i_! t@-r;'ista# d;iv;In'ostOV#d;'in_ p@-rV#ts'Ent dv'A_:tsVt; d;'es;It; t'otS;ka# dv;'es;t;I SE#z;d;is;'jatp;'At; t'ys;itS;_! dv;'es;t;I t@-r;'i_:tsat;v'os;im; p@-rV#ts'Ent dv'A (en)s'i:(ru) d;'es;It; t'otS;ka# dv'A m;,IlI;'ona#_! S,E#s;t;s'ot p;Vd;d;Is;'jatdv;'e t'ys;itS;i_! t@-r;'ista# d;iv;In'ostOV#d;'in_ p@-rV#ts'Ent dv'A_:tsVt; (en)z'Ed(ru) p@-rV#ts'Ent dv'A_:tsVt; (en)'Em(ru) p@-rV#ts'Ent dv;'e t'ys;itS;i d;'es;It; t'otS;ka# n'ol;tR;'i_!s;'ejm v'os;im;S'Es;t;_!p;'At; p@-rV#ts'Ent dv'A (en)s'i:(ru) d;iv;Itn'A_:tsVt; t'otS;ka# s;,Ims'ot d;iv;In'ostOv'os;im; t'ys;itS;_! p;,Its'ot t@-r;'i_:tsat;s;'ejm p@-rV#ts'Ent dv'A_:tsVt; (en)v'i:(ru) p@-rV#ts'Ent dv;'es;t;I V#d;'in_ t'otS;ka# st'o s;'em;d;is;VttS;It'yR;I t'ys;itS;i_! st'o v'os;I3m;d;is;atv'os;im; p@-rV#ts'Ent dv'A_:tsVt; (en)'eI(ru) p@-rV#ts'Ent dv;'es;t;I V#d;'in_ t'otS;ka# tS;it'yr;ista# v'os;I3m;d;is;atv'os;im; t'ys;itS;_! p;,Its'ot d;iv;Itn'A_:tsVt; p@-rV#ts'Ent dv'A (en)s'i:(ru) V#d;'in_ t'otS;ka# tS;it'yr;ista# v'os;I3m;d;is;atv'os;im; t'ys;itS;_! p;,Its'ot d;iv;Itn'A_:tsVt; p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I V#d;'in_ p@-rV#ts'Ent dv;'es;t;I t'otS;ka# vOs;Ims'ot p;Vd;d;Is;'jats;'ejm t'ys;itS;_! tS;it'yr;ista#" "C0.87569253%200%200%201%200.36817%2C-0.2019%201.0387963%2C1.0387963%200%200%201%200.419637%2C-0.02375%20c%200.30087%2C0.04514%200.582739%2C0.216942%200.750593%2C0.470308%200.09502%2C0.142517%200.153603%2C0.308788%200.18844%2C0.478226%200.03484%2C0.168646%200.0475%2C0.340459%200.05701%2C0.513064%200.03167%2C0.601741%200.03167%2C1.205067%200.01426%2C1.808392%20-0.01426%2C0.526524%20-0.04355%2C1.0673%20-0.253366%2C1.549486%20-0.271575%2C0.619159%20-0.817101%2C1.08155%20-1.405383%2C1.414092%20a%205.5835296%2C5.5835296%200%200%201%20-1.257323%2C0.512272%20c%200.38163%2C1.219319%200.580363%2C2.56532%200.580363%2C3.93349%20a%2013.935071%2C13.935071%200%200%201%20-0.106901%2C1.682498%2010.264446%2C10.264446%200%200%200%205.054631%2C-8.829768%20c%200%2C-5.669041%20-4.59699%2C-10.2652391%20-10.265238%2C-10.2652391%20z%20M%2010.037865%2C19.798537%20v%201.174188%20a%201.488519%2C1.488519%200%200%201%200.857482%2C0.286619%201.3760882%2C1.3760882%200%200%201%200.440222%2C0.538402%20c%200.0966%2C0.213775%200.131432%2C0.456056%200.09184%2C0.687252%20a%201.1821057%2C1.1821057%200%200%201%20-0.262867%2C0.560568%201.3040376%2C1.3040376%200%200%201%20-0.502772%2C0.36263%201.3760882%2C1.3760882%200%200%201%20-0.623119%2C0.0966%20v%202.953287%20l%206.145683%2C-3.33175%20-6.145683%2C-3," "ru sum strings"
+test_phon ru "(en)s'i:(ru) n'ol; t'otS;ka# v'os;I3m;d;is;ats;'ejm m;,IlI;'onV#f_! p;,Its'ot SE#z;d;is;'jatd;'evI3t; t'ys;itS;_! dv;'es;t;I p;Vd;d;Is;'jattR;'i p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I V#d;'in_ p@-rV#ts'Ent dv;'es;t;I t'otS;ka# t@-r;'i_:tsat;S'Es;t; t'ys;itS;_! vOs;Ims'ot s;Imn'A_:tsVt; p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# dv;'e t'ys;itS;i d;iv;Itn'A_:tsVt; p@-rV#ts'Ent dv;'es;t;I V#d;'in_ t'otS;ka# n'ol; tR;'iv'os;im;_!s;'ejm d;'evI3t;S'Es;t;_!tR;'i p@-rV#ts'Ent dv'A (en)s'i:(ru) V#d;'in_ t'otS;ka# n'ol; tR;'iv'os;im;_!s;'ejm d;'evI3t;S'Es;t;_!tR;'i p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I V#d;'in_ p@-rV#ts'Ent dv;'es;t;I t'otS;ka# tS;it'yr;ista# d;iv;Itn'A_:tsVt; t'ys;itS;_! S,E#s;t;s'ot t@-r;'i_:tsat;s;'ejm p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# n'ol;dv'A_! tR;'is;'ejm_!p;'At; p@-rV#ts'Ent dv'A_:tsVt; (en)s'i:(ru) p@-rV#ts'Ent dv;'es;t;I t'otS;ka# t@-r;'i_:tsVt; t'ys;itS;_! v'os;I3m;d;is;ats;'ejm p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# n'ol;tS;It'yR;I_! p;'At;Vd;'in__!tS;It'yR;I p@-rV#ts'Ent dv;'es;t;I t'otS;ka# p;,Its'ot v'os;I3m;d;is;atdv;'e t'ys;itS;i_! s;,Ims'ot t@-r;'i_:tsat;d;'evI3t; p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# dv;'es;t;I SE#stn'AttsVt; t'ys;itS;_! d;Iv;its'ot s'o@-rV#kdv'A p@-rV#ts'Ent dv;'es;t;I t'otS;ka# s;,Ims'ot p;Vd;d;Is;'jat t'ys;itS;_! p;,Its'ot d;iv;In'ostOtR;'i
+p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# tS;it'yr;ista# s;'em;d;is;Vt t'ys;itS;_! t@-r;'ista# v'os;im; p@-rV#ts'Ent dv;'es;t;I t'otS;ka# n'ol;d;'evI3t;_! p;'at;n'ol;_!dv'A p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# st'o s'o@-rV#kdv;'e t'ys;itS;i_! p;,Its'ot s;Imn'A_:tsVt; p@-rV#ts'Ent dv;'es;t;I t'otS;ka# st'o p;Vd;d;Is;'jattR;'i t'ys;itS;i_! S,E#s;t;s'ot tR;'i p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# t@-r;'ista# v'os;im; t'ys;itS;_! s;,Ims'ot v'os;I3m;d;is;atv'os;im; p@-rV#ts'Ent dv;'es;t;I t'otS;ka# vV#s;Imn'A_:tsVt; t'ys;itS;_! vOs;Ims'ot s'o@-rV#ktS;It'yR;I p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# tS;it'yr;ista# s;'em;d;is;atv'os;im; t'ys;itS;_! dv;'es;t;I dv'A_:tsat;S'Es;t; p@-rV#ts'Ent dv;'es;t;I t'otS;ka# n'ol;tR;'i_! tS;It'yR;Iv'os;im;_!tS;It'yR;I p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# st'o SE#z;d;is;'jatv'os;im; t'ys;itS;_! S,E#s;t;s'ot s'o@-rV#kS'Es;t; p@-rV#ts'Ent dv;'es;t;I t'otS;ka# n'ol;tS;It'yR;I_!s;'ejmp;'At;_! p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# t@-r;'ista# s'o@-rV#k t'ys;itS;_! tS;it'yr;ista# p;Vd;d;Is;'jatd;'evI3t; p@-rV#ts'Ent dv;'es;t;I t'otS;ka# n'ol;p;'At;_! s;'ejmn'ol;_!V#d;'in_ p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# p;,Its'ot tR;In'A_:tsVt; t'ys;itS;_! SE#z;d;is;'jattS;It'yR;I p@-rV#ts'Ent dv;'es;t;I t'otS;ka# n'ol;tR;'i_! V#d;'in_S'Es;t;_!s;'ejm p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# S,E#s;t;s'ot V#dn'A
+t'ys;itS;V_! s;,Ims'ot s'o@-rV#kV#d;'in_ p@-rV#ts'Ent dv;'es;t;I t'otS;ka# n'ol;tR;'i_! V#d;'in_S'Es;t;_!s;'ejm p@-rV#ts'Ent dv'A (en)s'i:(ru) V#d;'in_ t'otS;ka# dv;'es;t;I p;'At; t'ys;itS;_! SE#z;d;is;'jats;'ejm p@-rV#ts'Ent dv;'es;t;I t'otS;ka# n'ol;Vd;'in__! tS;It'yR;Idv'A_!S'Es;t; p@-rV#ts'Ent dv'A (en)s'i:(ru) V#d;'in_ t'otS;ka# vOs;Ims'ot v'os;im; t'ys;itS;_! t@-r;'ista# d;iv;In'ostOdv'A p@-rV#ts'Ent dv'A_:tsVt; n'ol; t'otS;ka# n'ol;Vd;'in__! tS;It'yR;Idv'A_!S'Es;t; p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# p;,Its'ot dv'A_:tsat;S'Es;t; t'ys;itS;_! p;,Its'ot dv'A_:tsVt;tS;It'yR;I p@-rV#ts'Ent dv'A_:tsVt; n'ol; t'otS;ka# n'ol;tS;It'yR;I_! tR;'ip;'at;_!p;'At; p@-rV#ts'Ent dv'A (en)s'i:(ru) V#d;'in_ t'otS;ka# n'ol;S'Es;t;_!s;'ejmtR;'i_! p@-rV#ts'Ent dv'A_:tsVt; n'ol; t'otS;ka# dv;'es;t;I p;Vd;d;Is;'jattR;'i t'ys;itS;i_! t@-r;'ista# SE#z;d;is;'jatS'Es;t; p@-rV#ts'Ent dv'A (en)s'i:(ru) V#d;'in_ t'otS;ka# p;,Its'ot s'o@-rV#kd;'evI3t; t'ys;itS;_! tS;it'yr;ista# v'os;I3m;d;is;atS'Es;t; p@-rV#ts'Ent dv'A_:tsVt; n'ol; t'otS;ka# dv;'es;t;I s;'em;d;is;VtV#dn'A t'ys;itS;V_! p;,Its'ot s;'em;d;is;atp;'At; p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# S,E#s;t;s'ot d;iv;Itn'A_:tsVt; t'ys;itS;_! st'o p;Vd;d;Is;'jatd;'evI3t; p@-rV#ts'Ent dv'A_:tsVt; n'ol; t'otS;ka# vOs;Ims'ot s;Imn'A_:tsVt; t'ys;itS;_! st'o V#d;'in_ p@-rV#ts'Ent dv'A (en)s'i:(ru) V#d;'in_ t'otS;ka# n'ol;v'os;im;_! V#d;'in_p;'at;_!p;'At;
+p@-rV#ts'Ent dv'A_:tsVt; V#d;'in_ t'otS;ka# tS;it'yr;ista# p;'At; t'ys;itS;_! t@-r;'ista# v'os;I3m;d;is;attR;'i p@-rV#ts'Ent dv'A (en)s'i:(ru) V#d;'in_ t'otS;ka# tS;it'yr;ista# tS;It'y@-*nVttsVt; t'ys;itS;_! d;iv;In'ostOdv'A p@-rV#ts'Ent dv'A_:tsVt; (en)'eI(ru) p@-rV#ts'Ent dv;'es;t;I p;'At; t'otS;ka# p;'At; m;,IlI;'onV#f_! vOs;Ims'ot t@-r;'i_:tsat;p;'At; t'ys;itS;_! dv;'es;t;I d;iv;In'ostOS'Es;t; p@-rV#ts'Ent dv'A (en)s'i:(ru) p;'At; t'otS;ka# p;'At; m;,IlI;'onV#f_! vOs;Ims'ot t@-r;'i_:tsat;p;'At; t'ys;itS;_! dv;'es;t;I d;iv;In'ostOS'Es;t; p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I V#d;'in_ p@-rV#ts'Ent dv'A_:tsVt; V#d;'in_ t'otS;ka# dv;'es;t;I p;Vd;d;Is;'jats;'ejm t'ys;itS;_! t@-r;'ista# dv'A_:tsat;tR;'i p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# p;,Its'ot dv;In'A_:tsVt; t'ys;itS;_! dv;'es;t;I s;'em;d;is;atdv'A p@-rV#ts'Ent dv'A_:tsVt; (en)s'i:(ru) p@-rV#ts'Ent dv;'es;t;I t'otS;ka# t@-r;'i_:tsat;v'os;im; t'ys;itS;_! st'o SE#z;d;is;'jattR;'i p@-rV#ts'Ent dv'A (en)s'i:(ru) V#d;'in_ t'otS;ka# dv;'es;t;I d;iv;Itn'A_:tsVt; t'ys;itS;_! t@-r;'ista# d;iv;Itn'A_:tsVt; p@-rV#ts'Ent dv;'es;t;I t'otS;ka# p;,Its'ot v'os;I3m;d;is;Vt t'ys;itS;_! t@-r;'ista# SE#z;d;is;'jattR;'i p@-rV#ts'Ent dv'A (en)s'i:(ru) dv'A t'otS;ka# p;Vd;d;Is;'jatS'Es;t; t'ys;itS;_! p;,Its'ot t@-r;'i_:tsat;dv'A p@-rV#ts'Ent dv;'es;t;I t'otS;ka# p;,Its'ot v'os;I3m;d;is;Vt t'ys;itS;_!
+t@-r;'ista# SE#z;d;is;'jattR;'i p@-rV#ts'Ent dv'A (en)s'i:(ru) tR;'i t'otS;ka# d;iv;In'ostOtR;'i t'ys;itS;i_! t@-r;'ista# s'o@-rV#kd;'evI3t; p@-rV#ts'Ent dv'A_:tsVt; (en)'eI(ru) p@-rV#ts'Ent dv;'e t'ys;itS;i tR;In'A_:tsVt; t'otS;ka# d;Iv;its'ot t@-r;'i_:tsat;p;'At; t'ys;itS;_! s;'em;d;is;VtV#d;'in_ p@-rV#ts'Ent dv'A (en)s'i:(ru) tR;In'A_:tsVt; t'otS;ka# d;Iv;its'ot t@-r;'i_:tsat;p;'At; t'ys;itS;_! s;'em;d;is;VtV#d;'in_ p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I V#d;'in_ p@-rV#ts'Ent dv'A_:tsVt; n'ol; t'otS;ka# st'o S'Es;t; t'ys;itS;_! d;Iv;its'ot V#d;'in_ p@-rV#ts'Ent dv'A (en)s'i:(ru) V#d;'in_ t'otS;ka# S,E#s;t;s'ot v'os;I3m;d;is;atdv;'e t'ys;itS;i_! tS;it'yr;ista# d;iv;In'ostOv'os;im; p@-rV#ts'Ent dv;'e t'ys;itS;i d;'es;It; t'otS;ka# dv;'es;t;I SE#z;d;is;'jattS;It'yR;I t'ys;itS;i_! tS;it'yr;ista# s'o@-rV#kS'Es;t; p@-rV#ts'Ent dv'A (en)s'i:(ru) d;'es;It; t'otS;ka# dv;'es;t;I SE#z;d;is;'jattS;It'yR;I t'ys;itS;i_! tS;it'yr;ista# s'o@-rV#kS'Es;t; p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I p;'At; t'otS;ka# n'ol;p;'At;_!tS;It'yR;I S'Es;t;tR;'i_!V#d;'in_ p@-rV#ts'Ent
+dv'A (en)s'i:(ru) v'os;im; t'otS;ka# vOs;Ims'ot dv'A_:tsat;d;'evI3t; t'ys;itS;_! s;,Ims'ot SE#z;d;is;'jatv'os;im; p@-rV#ts'Ent dv'A_:tsVt; (en)s'i:(ru) p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv'A (en)s'i:(ru) p;'At; t'otS;ka# S,E#s;t;s'ot SE#z;d;is;'jatd;'evI3t; t'ys;itS;_! s'o@-rV#kV#d;'in_ p@-rV#ts'Ent dv'A_:tsVt; tS;It'yR;I t'otS;ka# p;Vd;d;Is;'jatd;'evI3t; t'ys;itS;_! S,E#s;t;s'ot d;iv;In'ostOd;'evI3t; p@-rV#ts'Ent dv'A (en)s'i:(ru) d;'es;It; t'otS;ka# dv'A m;,IlI;'ona#_! S,E#s;t;s'ot p;Vd;d;Is;'jatdv;'e t'ys;itS;i_! t@-r;'ista# d;iv;In'ostOV#d;'in_ p@-rV#ts'Ent dv'A_:tsVt; d;'es;It; t'otS;ka# dv;'es;t;I SE#z;d;is;'jatp;'At; t'ys;itS;_! dv;'es;t;I t@-r;'i_:tsat;v'os;im; p@-rV#ts'Ent dv'A (en)s'i:(ru) d;'es;It; t'otS;ka# dv'A m;,IlI;'ona#_! S,E#s;t;s'ot p;Vd;d;Is;'jatdv;'e t'ys;itS;i_! t@-r;'ista# d;iv;In'ostOV#d;'in_ p@-rV#ts'Ent dv'A_:tsVt; (en)z'Ed(ru) p@-rV#ts'Ent dv'A_:tsVt; (en)'Em(ru) p@-rV#ts'Ent dv;'e t'ys;itS;i d;'es;It; t'otS;ka# n'ol;tR;'i_!s;'ejm v'os;im;S'Es;t;_!p;'At; p@-rV#ts'Ent dv'A (en)s'i:(ru) d;iv;Itn'A_:tsVt; t'otS;ka# s;,Ims'ot d;iv;In'ostOv'os;im; t'ys;itS;_! p;,Its'ot t@-r;'i_:tsat;s;'ejm p@-rV#ts'Ent dv'A_:tsVt; (en)v'i:(ru) p@-rV#ts'Ent dv;'es;t;I V#d;'in_ t'otS;ka# st'o s;'em;d;is;VttS;It'yR;I t'ys;itS;i_! st'o v'os;I3m;d;is;atv'os;im; p@-rV#ts'Ent dv'A_:tsVt; (en)'eI(ru) p@-rV#ts'Ent dv;'es;t;I V#d;'in_ t'otS;ka# tS;it'yr;ista# v'os;I3m;d;is;atv'os;im; t'ys;itS;_! p;,Its'ot
+d;iv;Itn'A_:tsVt; p@-rV#ts'Ent dv'A (en)s'i:(ru) V#d;'in_ t'otS;ka# tS;it'yr;ista# v'os;I3m;d;is;atv'os;im; t'ys;itS;_! p;,Its'ot d;iv;Itn'A_:tsVt; p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I V#d;'in_ p@-rV#ts'Ent dv;'es;t;I t'otS;ka# vOs;Ims'ot p;Vd;d;Is;'jats;'ejm t'ys;itS;_! tS;it'yr;ista# v'os;I3m;d;is;atdv'A p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# dv;'es;t;I v'os;I3m;d;is;atS'Es;t; t'ys;itS;_! S,E#s;t;s'ot d;iv;Itn'A_:tsVt; p@-rV#ts'Ent dv;'es;t;I V#d;'in_ t'otS;ka# tR;'i m;,IlI;'ona#_! s;,Ims'ot SE#z;d;is;'jat t'ys;itS;_! vOs;Ims'ot v'os;I3m;d;is;atdv'A p@-rV#ts'Ent dv'A (en)s'i:(ru) V#d;'in_ t'otS;ka# tR;'i m;,IlI;'ona#_! s;,Ims'ot SE#z;d;is;'jat t'ys;itS;_! vOs;Ims'ot v'os;I3m;d;is;atdv'A p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I V#d;'in_ p@-rV#ts'Ent dv;'es;t;I t'otS;ka# tS;it'yr;ista# s'o@-rV#k t'ys;itS;_! dv;'es;t;I dv'A_:tsat;dv'A p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# p;,Its'ot t@-r;'i_:tsat;v'os;im; t'ys;itS;_! tS;it'yr;ista# dv'A p@-rV#ts'Ent dv'A_:tsVt; (en)s'i:(ru) p@-rV#ts'Ent dv;'es;t;I t'otS;ka# n'ol;d;'evI3t;_!S'Es;t;S'Es;t;_! p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# dv;'es;t;I tR;In'A_:tsVt; t'ys;itS;_! s;,Ims'ot s;'em;d;is;atp;'At; p@-rV#ts'Ent dv;'es;t;I t'otS;ka# st'o t@-r;'i_:tsVt;Vdn'A t'ys;itS;V_! tS;it'yr;ista# t@-r;'i_:tsat;dv'A p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka#
+tS;it'yr;ista# p;Vd;d;Is;'jatS'Es;t; t'ys;itS;_! p;Vd;d;Is;'jatS'Es;t; p@-rV#ts'Ent dv;'es;t;I t'otS;ka# n'ol;d;'evI3t;_! V#d;'in_v'os;im;_!tS;It'yR;I p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# S,E#s;t;s'ot v'os;I3m;d;is;ats;'ejm t'ys;itS;_! dv;'es;t;I p;Vd;d;Is;'jatdv'A p@-rV#ts'Ent dv'A_:tsVt; (en)'eI(ru) p@-rV#ts'Ent dv;'es;t;I V#d;'in_ t'otS;ka# V#d;'in_ m;,Il;I;'on_! vOs;Ims'ot dv'A_:tsVt;Vdn'A t'ys;itS;V_! p;Vd;d;Is;'jats;'ejm p@-rV#ts'Ent dv'A (en)s'i:(ru) V#d;'in_ t'otS;ka# V#d;'in_ m;,Il;I;'on_! vOs;Ims'ot dv'A_:tsVt;Vdn'A t'ys;itS;V_! p;Vd;d;Is;'jats;'ejm p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I V#d;'in_ p@-rV#ts'Ent dv'A_:tsVt; n'ol; t'otS;ka# dv;'es;t;I SE#z;d;is;'jatdv;'e t'ys;itS;i_! vOs;Ims'ot SE#z;d;is;'jats;'ejm p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# p;,Its'ot SE#z;d;is;'jat t'ys;itS;_! p;,Its'ot SE#z;d;is;'jatv'os;im; p@-rV#ts'Ent dv;'es;t;I V#d;'in_ t'otS;ka# tR;'i m;,IlI;'ona#_! s'o@-rV#k t'ys;itS;_! t@-r;'ista# s;'em;d;is;atS'Es;t; p@-rV#ts'Ent dv'A (en)s'i:(ru) V#d;'in_ t'otS;ka# tR;'i m;,IlI;'ona#_! s'o@-rV#k t'ys;itS;_! t@-r;'ista# s;'em;d;is;atS'Es;t; p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I V#d;'in_ p@-rV#ts'Ent dv'A_:tsVt; n'ol; t'otS;ka# p;,Its'ot dv;'e t'ys;itS;i_! s;,Ims'ot s;'em;d;is;atdv'A p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# t@-r;'i_:tsat;S'Es;t; t'ys;itS;_! dv;'es;t;I SE#z;d;is;'jattR;'i
+p@-rV#ts'Ent dv;'es;t;I V#d;'in_ t'otS;ka# tR;'i m;,IlI;'ona#_! s;,Ims'ot SE#z;d;is;'jat t'ys;itS;_! vOs;Ims'ot v'os;I3m;d;is;atdv'A p@-rV#ts'Ent dv'A (en)s'i:(ru) V#d;'in_ t'otS;ka# tR;'i m;,IlI;'ona#_! s;,Ims'ot SE#z;d;is;'jat t'ys;itS;_! vOs;Ims'ot v'os;I3m;d;is;atdv'A p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I p@-rV#ts'Ent dv;'es;t;I V#d;'in_ p@-rV#ts'Ent dv'A_:tsVt; n'ol; t'otS;ka# S,E#s;t;s'ot dv'A_:tsat;tR;'i t'ys;itS;i_! st'o d;iv;Itn'A_:tsVt; p@-rV#ts'Ent dv'A (en)s'i:(ru) n'ol; t'otS;ka# n'ol;d;'evI3t;_!S'Es;t;S'Es;t;_! p@-rV#ts'Ent dv'A_:tsVt; (en)v'i:(ru) p@-rV#ts'Ent dv;'es;t;I dv'A t'otS;ka# d;Iv;its'ot p;Vd;d;Is;'jattR;'i t'ys;itS;i_! dv;'es;t;I v'os;I3m;d;is;ats;'ejm p@-rV#ts'Ent dv'A_:tsVt; (en)'El(ru) p@-rV#ts'Ent dv;'es;t;I S'Es;t; t'otS;ka# st'o s'o@-rV#kp;'At; t'ys;itS;_! S,E#s;t;s'ot v'os;I3m;d;is;attR;'i p@-rV#ts'Ent dv'A (en)s'i:(ru) tR;'i t'otS;ka# t@-r;'i_:tsat;tR;'i t'ys;itS;i_! st'o s;'em;d;is;atp;'At; p@-rV#ts'Ent dv'A_:tsVt; S'Es;t; t'otS;ka# st'o s'o@-rV#kp;'At; t'ys;itS;_! S,E#s;t;s'ot v'os;I3m;d;is;attR;'i p@-rV#ts'Ent dv'A (en)s'i:(ru) tR;'i" "C0.87569253%200%200%201%200.36817%2C-0.2019%201.0387963%2C1.0387963%200%200%201%200.419637%2C-0.02375%20c%200.30087%2C0.04514%200.582739%2C0.216942%200.750593%2C0.470308%200.09502%2C0.142517%200.153603%2C0.308788%200.18844%2C0.478226%200.03484%2C0.168646%200.0475%2C0.340459%200.05701%2C0.513064%200.03167%2C0.601741%200.03167%2C1.205067%200.01426%2C1.808392%20-0.01426%2C0.526524%20-0.04355%2C1.0673%20-0.253366%2C1.549486%20-0.271575%2C0.619159%20-0.817101%2C1.08155%20-1.405383%2C1.414092%20a%205.5835296%2C5.5835296%200%200%201%20-1.257323%2C0.512272%20c%200.38163%2C1.219319%200.580363%2C2.56532%200.580363%2C3.93349%20a%2013.935071%2C13.935071%200%200%201%20-0.106901%2C1.682498%2010.264446%2C10.264446%200%200%200%205.054631%2C-8.829768%20c%200%2C-5.669041%20-4.59699%2C-10.2652391%20-10.265238%2C-10.2652391%20z%20M%2010.037865%2C19.798537%20v%201.174188%20a%201.488519%2C1.488519%200%200%201%200.857482%2C0.286619%201.3760882%2C1.3760882%200%200%201%200.440222%2C0.538402%20c%200.0966%2C0.213775%200.131432%2C0.456056%200.09184%2C0.687252%20a%201.1821057%2C1.1821057%200%200%201%20-0.262867%2C0.560568%201.3040376%2C1.3040376%200%200%201%20-0.502772%2C0.36263%201.3760882%2C1.3760882%200%200%201%20-0.623119%2C0.0966%20v%202.953287%20l%206.145683%2C-3.33175%20-6.145683%2C-3," "ru sum strings"
 
 # A deleted phoneme at the start of a word should preserve the sourceix property.
 test_phon en-GB-x-gbcwmd "aI 'av" "I have"
@@ -103,8 +171,34 @@ test_phon nl "m@vr'VU d@ vr'is" "mw. de Vries"
 test_phon nl "b'EIf" "bijv"
 test_phon nl "v'EIfh,Ond@rt _!,Emv#'e:" "500 MW"
 
+# A dot after a $nobreak title does not end the clause; other abbreviation dots and sentence dots do
+test_phon en "m'Ist3 sm'IT" "Mr. Smith."
+test_phon en "aI T'aNk d'0kt3 sm'IT fO@ hIz h'Elp" "I thank Dr. Smith for his help."
+test_phon en "'aask pr'0f dZ'oUnz" "Ask Prof. Jones."
+test_phon en "_:_:d'0kt3 sm'IT_:_: l'Eft" "(Dr. Smith) left."
+test_phon en "hi: l'Ivz ,0n 'Elm s@nt
+hi:; Iz h'api" "He lives on Elm St. He is happy."
+test_phon en "En'eIb@L d,i:;'A@
+n'Ekst st'Ep" "Enable DR. Next step."
+test_phon pl "gR'uSki; ,i tag d'alEj
+p'OtEm_ 'idE" "gruszki itd. Potem idę."
+test_phon en "aI s'O: h,Im
+sm'IT l'Eft" "I saw him. Smith left."
+
 # Swedish decimal comma
 test_phon sv "tR'e: k'Oma f'Em mIlj'u:nER" "3,5 miljoner"
+
+# Amharic punctuation names with --punct; the Ethiopic word space stays silent without it
+test_phon am "h'a h'a" "ሀ፡ሀ"
+test_phon am "h'a h'ul@t n'@t\`yb h'a" "ሀ፡ሀ" "ሀ፡ሀ --punct" "--punct"
+test_phon am "h'a n'@t\`@la s'@r@z h'a tS'yr@t h'a" "ሀ፥ሀ፦ሀ" "ሀ፥ሀ፦ሀ --punct" "--punct"
+test_phon am "g'yra d'yryb j'@t\`yk\`ys m'ylykyt_: h'a k\`'@n^ d'yryb j'@t\`yk\`ys m'ylykyt_: g'yra n'@t\`@la j'@t\`yk\`ys m'ylykyt_: h'a k\`'@n^ n'@t\`@la j'@t\`yk\`ys m'ylykyt" "“ሀ” ‘ሀ’" "“ሀ” ‘ሀ’ --punct" "--punct"
+test_phon am "h'a n'@t\`yb h'a" "ሀ.ሀ" "ሀ.ሀ --punct" "--punct"
+test_phon am "h'a s'@r@z h'a" "ሀ - ሀ" "ሀ - ሀ --punct" "--punct"
+test_phon am "j'@t\`yjak\`em'ylykyt" "?" "? --punct" "--punct"
+test_phon am "j'@k\`al@?'agano m'ylykyt" "!" "! --punct" "--punct"
+test_phon am "j'@sylak\`m'ylykyt" "¡" "¡ --punct" "--punct"
+test_phon am "n'@t\`@Byt\`ab" "…" "… --punct" "--punct"
 
 #----- Emoji [http://www.unicode.org/reports/tr51/tr51-12.html] -----
 
@@ -182,7 +276,7 @@ test_phon en "f'IS k,aza#khst'A:n" "fish🇰🇿"
 test_phon en "k,aza#khst'A:n f'IS" "🇰🇿fish"
 # an unpaired trailing indicator is not a flag, and must not pull the
 # preceding pair out of its flag reading
-test_phon en "k,aza#khst'A:n sImb@L_|w'0n_|'Ef_|w'0n_|'Ef_|'eI_:" "🇰🇿🇺"
+test_phon en "k,aza#khst'A:n sImb@L_|w'Vn_|'Ef_|w'Vn_|'Ef_|'eI_:" "🇰🇿🇺"
 
 # ED-14a - emoji tag sequence: the tag characters (U+E0020..U+E007F) spelling
 # out a subdivision code must stay in the word, or only the base emoji matches
@@ -224,6 +318,15 @@ test_phon fr "drap'o rwaj'om yn'i" "🇬🇧"
 # ASCII text without a hyphen keeps its existing single-word segmentation
 test_phon en "t'i: r'Eks" "🦖"
 
+# #1844: a hyphenated entry replaces the whole hyphenated word, and its parts are not read again
+test_phon hu "d'AR2AboS" "db-os"
+test_phon hu "d'e:ve:de:n" "dvd-n"
+# #1844: a // after the closing ) of an entry starts a comment
+test_phon hu "_!'oER2te:te:tY:l" "ORTT-től"
+# a // inside the parentheses is part of the entry, in its first or a later word
+test_phon hu "k'Et:Y:SpontpER2pER2" "://"
+test_phon en ",eItSti:ti:p'i:_" "http://"
+
 # ED-13 - emoji modifier sequence: a sequence with skin tone modifiers
 # (U+1F3FB..U+1F3FF) is spoken as the base sequence followed by the
 # modifier names
@@ -260,8 +363,22 @@ test_phon fr "profEs'Wr" "PR"
 # https://github.com/espeak-ng/espeak-ng/pull/1148
 test_phon fr "dY mil v'E~" "2020"
 
+# bug: https://github.com/espeak-ng/espeak-ng/issues/874
+# Replacement words in English are read in English, then French resumes.
+test_phon fr "(en)k'0pIr,aIt(fr) fonOgraf'ik dY mil v'E~" "℗ 2020"
+test_phon fr "(en)h'0t(fr) d'Og" "🌭"
+test_phon fr "viz'aZ d@-(en) g'i:k(fr)" "🤓"
+test_phon fr "p'ik(en) 'Vp(fr)" "🛻"
+
 # https://github.com/espeak-ng/espeak-ng/issues/1271
 test_phon en "f'u:" "foo.."
+
+# https://github.com/espeak-ng/espeak-ng/issues/2366
+test_phon en "gr'Vb 'Eks s'Iksti f'o@" "grubx64"
+test_phon en "aId'i: v'i: Tr'i:" "idv3"
+test_phon en ",aIp'i: v'i: f'o@" "ipv4"
+test_phon en ",aIp'i: v'i: s'Iks" "ipv6"
+test_phon en "g'u:Id" "guid"
 
 # note 0xad between "ignoring" and "u+ad" there's a 0xad. It is not a whitespace
 test_phon en "Ign'o@rINg,u: pl'Vs 'ad" "Ignoring­u+ad"
@@ -279,6 +396,16 @@ test_phon nl "tv#'e:d@kl'As" "2e-klas"
 # Mandarin and Cantonese Chinese with different Latin character fallback
 test_phon yue "n'ei5_| h'ou2_| m'aa5_| (en)h@1l'oU1_| D'e@1(yue)_|" "你好馬 hello there"
 test_phon yue-latn-jyutping "n'ei5_| h'ou2_| m'aa5_| n'ei5_| h'ou2_| m'aa5_|" "你好馬 nei5 hou2 maa5"
+
+# yue and yue-latn-jyutping --ipa write IPA and Chao tone letters, not Jyutping (#1831)
+test_phon yue "nˈei˩˧ hˈou˧˥ mˈaː˩˧" "你好馬" "" "--ipa"
+test_phon yue-latn-jyutping "sˈiː˥˥ sˈiː˧˥ sˈiː˧˧ sˈiː˨˩ sˈiː˩˧ sˈiː˨˨ sˈiː˥˧" "si1 si2 si3 si4 si5 si6 si7" "" "--ipa"
+test_phon yue-latn-jyutping "pˈaː˥˥ pʰˈaː˥˥ tˈaː˥˥ tʰˈaː˥˥ kˈaː˥˥ kʰˈaː˥˥ tsˈaː˥˥ tsʰˈaː˥˥ kwˈaː˥˥ kʰwˈaː˥˥" "baa1 paa1 daa1 taa1 gaa1 kaa1 zaa1 caa1 gwaa1 kwaa1" "" "--ipa"
+test_phon yue-latn-jyutping "sˈɐ˥˥p̚ sˈɐ˥˥t̚ sˈɪ˥˥k̚ sˈʊ˥˥k̚" "sap1 sat1 sik1 suk1" "" "--ipa"
+test_phon yue-latn-jyutping "ˈaː˥˥ ˈaːi˥˥ ˈaːu˥˥ ˈaːŋ˥˥ ˈɐ˥˥ ˈɐi˥˥ ˈɐu˥˥ ˈɛː˥˥ ˈɛːu˥˥ ˈiː˥˥ ˈiːu˥˥ ˈɔː˥˥ ˈɔːi˥˥ ˈɔːŋ˥˥" "aa1 aai1 aau1 aang1 a1 ai1 au1 e1 eu1 i1 iu1 o1 oi1 ong1" "" "--ipa"
+test_phon yue-latn-jyutping "ˈuː˥˥ ˈuːi˥˥ ˈœː˥˥ ˈɵ˥˥ ˈɵy˥˥ ˈyː˥˥" "u1 ui1 oe1 eo1 eoi1 yu1" "" "--ipa"
+test_phon yue-latn-jyutping "ˈɐ˥˥ŋ ˈei˥˥ ˈou˥˥ ˈɪ˥˥ŋ ˈʊ˥˥ŋ ˈɛː˥˥ŋ" "ang1 ei1 ou1 ing1 ung1 eng1" "" "--ipa"
+test_phon yue "tsˈɔːi˧˧ tʰˈɐi˧˥ lˈœːŋ˩˧ kʰˈɵy˩˧ tsˈʊŋ˥˥ ˈŋ̍˨˩ sˈaːŋ˥˧ kˈɪŋ˧˧" "再睇兩佢鍾唔生敬" "" "--ipa"
 test_phon cmn "ni35X'Au35_| m'A21_| (en)h@44loU11_| De@11(cmn)_|" "你好馬 hello there"
 test_phon cmn-latn-pinyin "ni35X'Au35_| m'A35_| n'i35_| X'Au35_| m'A214_|" "你好馬 ni3 hao3 ma3"
 
@@ -341,6 +468,7 @@ test_phon ab "'axra" "ахра"
 # Лабиализованные
 test_phon ab "'agwla" "агәла"                   
 test_phon ab "'akw" "ақә"                   
+test_phon ab "kw" "қә"
 test_phon ab "'aqwa" "аҟәа"                  
 test_phon ab "'aRwra" "аӷәра"                  
 test_phon ab "'axw" "ахә"                   
@@ -358,7 +486,9 @@ test_phon ab "am'akja" "амақьа"
 test_phon ab "mak_j'ana" "макьана"                 
 test_phon ab "ac_wqj'ara" "аҵәҟьара"
 test_phon ab "'aRj" "аӷь"                   
+test_phon ab "'aRja" "аҕьа"
 test_phon ab "axj'aa" "ахьаа"                   
+test_phon ab "an'@xja" "аныхьа"
 test_phon ab "'aZja" "ажьа"                   
 test_phon ab ",aSja'idza" "ашьаиӡа"                   
 test_phon ab "'aJjma" "аџьма"                   
@@ -387,7 +517,60 @@ test_phon ab ",avan'@za" "аваныза"
 test_phon ar "d,i:na:r dZaz'a:?ir,ij" "د.ج" "Arabic abbreviation د.ج at the end of a clause"
 test_phon ar "r,ija:l s'a:u:d,i:" "ر.س" "Arabic abbreviation ر.س at the end of a clause"
 
+# ar: spelled letter names, the الخ abbreviation and the Japanese button emoji
+test_phon ar "Q'ajn_!" '<say-as interpret-as="characters">غ</say-as>' "Arabic letter name غ" "-m"
+test_phon ar "h'amza A'ala: ?al?'alif_!" '<say-as interpret-as="characters">أ</say-as>' "Arabic letter name أ" "-m"
+test_phon ar "?,ila ?'a:Xir,ih" "الخ."
+test_phon ar "?azz'iRR th'a:ni:n,a: bilj,a:ba:n'ijjah" "㊗"
+test_phon ar "?azz'iRR Q'ajR m'adZdZa:n,i:j bilj,a:ba:n'ijjah" "🈶"
+
 # kn: ೞ is read as ಳ, ೠ and ೄ as [ru:]
 test_phon kn "p'e:l.du b'a:l. r'u: kr'u:" "ಪೇೞ್ದು ಬಾೞ್ ೠ ಕೄ"
+# a hyphen that follows punctuation, not a letter, does not join the next word to the previous one
+test_phon en "'Eks_:_: 'En f'3:st" "x (-n first)" "hyphen after a bracket keeps the word boundary"
+test_phon en "an_:_: 'oUldi" "an ---oldie" "hyphen after a pause keeps the word boundary"
+test_phon ta "p'uttVgVm'illaI" "புத்தகம்-இல்லை" "hyphen after a Tamil virama still joins the words"
+
 # note: the vowel signs below are decomposed: U+0CC6 U+0CD6, U+0CC6 U+0CC2, U+0CC6 U+0CC2 U+0CD5
 test_phon kn "k'aI k'od.u h'o:gu" "ಕೈ ಕೊಡು ಹೋಗು" "kn decomposed vowel signs"
+test_phon en "s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: s'i: d'i:" "cccccccccccccccccccccccccccccccccccccccccccccccccd" "a word of 50 letters keeps its last letter"
+test_phon ja "r\`uv'iha" "るゔぃは" "ja ゔ after る is not read as the う of るう"
+test_phon ja "k'uvi" "くゔぃ" "ja ゔ after く is not read as the う of くう"
+test_phon ja "p\\'uvi" "ふゔぃ" "ja ゔ after ふ is not read as the う of ふう"
+test_phon ja "g'uvi" "ぐゔぃ" "ja ゔ after ぐ is not read as the う of ぐう"
+test_phon ja "z'uvi" "ずゔぃ" "ja ゔ after ず is not read as the う of ずう"
+test_phon ja "z'uvi" "づゔぃ" "ja ゔ after づ is not read as the う of づう"
+test_phon ja "b'uvi" "ぶゔぃ" "ja ゔ after ぶ is not read as the う of ぶう"
+test_phon ja "p'uvi" "ぷゔぃ" "ja ゔ after ぷ is not read as the う of ぷう"
+test_phon ja "r\`u:'iha" "るうぃは" "ja small kana left over after るう"
+test_phon ja "t'o:" "とおー" "ja long vowel mark left over after とお"
+test_phon en "f'3:st s'Ek@nd T'3:d f'o@T Il'Ev@nT tw'ElfT T'3:ti:nT tw'Enti f'3:st tw'Enti s'Ek@nd tw'Enti T'3:d" "1st 2nd 3rd 4th 11th 12th 13th 21st 22nd 23rd" "en ordinal suffix that fits the number"
+test_phon en "t'u: s@nt Tr'i: s@nt w'Vn ,End'i: f'o@r- ,A@d'i:" "2st 3st 1nd 4rd" "en ordinal suffix that does not fit the number is not an ordinal"
+test_phon ko "d'au-m,u-jn'EjoN,u-n s'ai;,@nsu-,one 'i_! tSh'@n s'ip_!s'a_!nj'@n s'ip_! w'@L j'uq_! 'iL tShw'emj@Nqj,u s@'uLdE s'ENmj@Nqw,ahaqp-,u p'aqs-ah,uj@nq,uw@nn,imq-es,@ g'iqoh,an gu-*'ipnid,a tS;'emoq,u-n tS;'amdZ;an,u-n 'iR_! (en),Em'Em(ko) q-'omas,@ntShuN q-'um 'i*ad,o q-'unu-n g'@Lq-a 'ipnid,a tS;am'u-j s'ENmuLh,aq tS;am'u-L tS;'anu-n doN'an s'inqj@Nd,u-*idZ;,eqaqk-,i hw'aLs@Nhw,ahan,u-n g@s'u-L p'omj@n 'i hj'@nsaN,u-n jep-'u-nq-om,as@ntSh,uNeq,e 'iLdZ;oN,u-j q-'umi; 'aniLq-,a h'anu-n s'aNsaN,u-L h'aqe dw'epnid,a" "다음의 내용은 사이언스온에 2014년 10월 6일 최명규 서울대 생명과학부 박사후연구원님께서 기고한 글입니다 제목은 잠자는 1mm 꼬마선충 꿈 이라도 꾸는 걸까 입니다 잠의 생물학 잠을 자는 동안 신경들이제각기 활성화하는 것을 보면 이 현상은 예쁜꼬마선충에게 일종의 꿈이 아닐까 하는 상상을 하게 됩니다." "ko long clause is not cut off"
+
+# a character whose language switch cannot be translated (Ꭿ -> ko -> _^_) must not leave the switched language active
+test_phon en "'Eks" "Ꭿ x" "language is restored after an untranslatable switch"
+test_phon en "'Eks 'Eks" "x Ꭿ x" "language is restored after an untranslatable switch, mid-clause"
+
+# bug: https://github.com/espeak-ng/espeak-ng/issues/2748
+# a clause keeps every word below N_CLAUSE_WORDS
+LONG_TEXT=$(printf 'b %.0s' $(seq 350))
+LONG_PHON=$(printf "b'i: %.0s" $(seq 350))
+test_phon en "${LONG_PHON% }" "${LONG_TEXT% }" "350 words in one clause"
+
+# he: the he_rules .replace section swaps vowel+dagesh (canonical order) to the dagesh-first order the rules use;
+# the .group ְ rule consumes a lone shva with no output
+test_phon he "g'i" "גִּיְּ" "he gimel hiriq dagesh yod shva dagesh"
+test_phon he "g'iboR" "גִּבּוֹר" "he gimel hiriq dagesh, bet dagesh, vav holam"
+test_phon he "b'e" "$(printf '\327\221\326\266\326\274')" "he bet segol dagesh"
+test_phon he "b'e" "$(printf '\327\221\326\274\326\266')" "he bet dagesh segol"
+
+# de: titles are expanded and their dot gets only a short pause; the clause still splits (#2340)
+test_phon de "d'Okto:r
+m'yl3" "Dr. Müller"
+test_phon de "fr'aU d'Okto:r
+m'yl3" "Frau Dr. Müller"
+test_phon de "pro:f'Eso:r
+m'yl3" "Prof. Müller"
+test_phon de "h'Er
+m'yl3" "Hr. Müller"

@@ -21,6 +21,7 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <limits.h>
 #include <locale.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -45,10 +46,13 @@ int GetFileLength(const char *filename)
 	struct stat statbuf;
 
 	if (stat(filename, &statbuf) != 0)
-		return -errno;
+		return errno == EOVERFLOW ? -EFBIG : -errno;
 
 	if (S_ISDIR(statbuf.st_mode))
 		return -EISDIR;
+
+	if (statbuf.st_size > INT_MAX)
+		return -EFBIG;
 
 	return statbuf.st_size;
 }
@@ -374,10 +378,10 @@ unsigned int StringToWord(const char *string)
 	return word;
 }
 
-int towlower2(unsigned int c, Translator *translator)
+int towlower2(unsigned int c, const Translator *tr)
 {
 	// check for non-standard upper to lower case conversions
-	if (c == 'I' && translator->langopts.dotless_i)
+	if (c == 'I' && tr->langopts.dotless_i)
 		return 0x131; // I -> ı
 
 	return ucd_tolower(c);

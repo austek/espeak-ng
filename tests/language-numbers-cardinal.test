@@ -14,13 +14,13 @@ test_phon be "adna t'i\"s;ats.a dz;v;'Es;ts;E tr'i\"ts:ats; ts.at'i\"ri\" dz;v;'
 
 echo "... en (English)" # short scale
 
-test_phon en "z'i@roU w'0n t'u: Tr'i: f'o@ f'aIv s'Iks s'Ev@n 'eIt n'aIn" "0 1 2 3 4 5 6 7 8 9" "units"
+test_phon en "z'i@roU w'Vn t'u: Tr'i: f'o@ f'aIv s'Iks s'Ev@n 'eIt n'aIn" "0 1 2 3 4 5 6 7 8 9" "units"
 test_phon en "t'En Il'Ev@n tw'Elv T'3:ti:n f'o@ti:n f'Ifti:n s'Iksti:n s'Ev@nt,i:n 'eIti:n n'aInti:n" "10 11 12 13 14 15 16 17 18 19" "teens"
 test_phon en "t'En tw'Enti T'3:ti f'o@ti f'Ifti s'Iksti s'Ev@nti; 'eIti n'aInti" "10 20 30 40 50 60 70 80 90" "tens"
 test_phon en-GB "Tr'i:h'VndrI2d@n s'Iksti f'aIv" "365" "hundreds"
 test_phon en-US "Tr'i:h'VndrI2d s'Iksti f'aIv" "365" "hundreds"
-test_phon en "w'0nh'VndrI2d w'0n T'aUz@nd w'0n m'Ili@n w'0n b'Ili@n w'0n tr'Ili@n w'0n kw0dr'Ili@n w'0n kwInt'Ili@n w'0n sEkst'Ili@n w'0n sEpt'Ili@n w'0n 0kt'Ili@n w'0n n0n'Ili@n t'En n0n'Ili@n n'aInti n'aIn n0n'Ili@n_! n'aInh'VndrI2d@n n'aInti n'aIn 0kt'Ili@n_! n'aInh'VndrI2d@n n'aInti n'aIn sEpt'Ili@n_! n'aInh'VndrI2d@n n'aInti n'aIn sEkst'Ili@n_! n'aInh'VndrI2d@n n'aInti n'aIn kwInt'Ili@n_! n'aInh'VndrI2d@n n'aInti n'aIn kw0dr'Ili@n_! n'aInh'VndrI2d@n n'aInti n'aIn tr'Ili@n_! n'aInh'VndrI2d@n n'aInti n'aIn b'Ili@n_! n'aInh'VndrI2d@n n'aInti n'aIn m'Ili@n_! n'aInh'VndrI2d@n n'aInti n'aIn T'aUz@nd_! n'aInh'VndrI2d@n n'aInti n'aIn w'0nz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@r" "100 1000 1000000 1000000000 1000000000000 1000000000000000 1000000000000000000 1000000000000000000000 1000000000000000000000000 1000000000000000000000000000 1000000000000000000000000000000 10000000000000000000000000000000 99999999999999999999999999999999 100000000000000000000000000000000" "large" # 10^2 10^3 10^6 10^9 10^12 10^15 10^18 10^21 10^24 10^27 10^30 10^31 10^32
-test_phon en "f'aIv s'Iksti f'o@ w'0nh'VndrI2d@n tw'Enti Tr'i: f'o@ T'aUz@nd Tr'i:h'VndrI2d@n f'Ifti s'Ev@n f'o@ti:n T'aUz@nd_! s'Iksh'VndrI2d@n 'eIti Tr'i: s'Ev@nh'VndrI2d@n f'o@ti t'u: T'aUz@nd_! Tr'i:h'VndrI2d@n f'Ifti n'aIn s'Iks m'Ili@n_! f'o@h'VndrI2d@n s'Ev@nti f'aIv T'aUz@nd_! Tr'i:h'VndrI2d@n tw'Enti; 'eIt" "5 64 123 4357 14683 742359 6475328" "mixed"
+test_phon en "w'Vnh'VndrI2d w'Vn T'aUz@nd w'Vn m'Ili@n w'Vn b'Ili@n w'Vn tr'Ili@n w'Vn kw0dr'Ili@n w'Vn kwInt'Ili@n w'Vn sEkst'Ili@n w'Vn sEpt'Ili@n w'Vn 0kt'Ili@n w'Vn n0n'Ili@n t'En n0n'Ili@n n'aInti n'aIn n0n'Ili@n_! n'aInh'VndrI2d@n n'aInti n'aIn 0kt'Ili@n_! n'aInh'VndrI2d@n n'aInti n'aIn sEpt'Ili@n_! n'aInh'VndrI2d@n n'aInti n'aIn sEkst'Ili@n_! n'aInh'VndrI2d@n n'aInti n'aIn kwInt'Ili@n_! n'aInh'VndrI2d@n n'aInti n'aIn kw0dr'Ili@n_! n'aInh'VndrI2d@n n'aInti n'aIn tr'Ili@n_! n'aInh'VndrI2d@n n'aInti n'aIn b'Ili@n_! n'aInh'VndrI2d@n n'aInti n'aIn m'Ili@n_! n'aInh'VndrI2d@n n'aInti n'aIn T'aUz@nd_! n'aInh'VndrI2d@n n'aInti n'aIn w'Vnz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@roUz'i@roU_!z'i@r" "100 1000 1000000 1000000000 1000000000000 1000000000000000 1000000000000000000 1000000000000000000000 1000000000000000000000000 1000000000000000000000000000 1000000000000000000000000000000 10000000000000000000000000000000 99999999999999999999999999999999 100000000000000000000000000000000" "large" # 10^2 10^3 10^6 10^9 10^12 10^15 10^18 10^21 10^24 10^27 10^30 10^31 10^32
+test_phon en "f'aIv s'Iksti f'o@ w'Vnh'VndrI2d@n tw'Enti Tr'i: f'o@ T'aUz@nd Tr'i:h'VndrI2d@n f'Ifti s'Ev@n f'o@ti:n T'aUz@nd_! s'Iksh'VndrI2d@n 'eIti Tr'i: s'Ev@nh'VndrI2d@n f'o@ti t'u: T'aUz@nd_! Tr'i:h'VndrI2d@n f'Ifti n'aIn s'Iks m'Ili@n_! f'o@h'VndrI2d@n s'Ev@nti f'aIv T'aUz@nd_! Tr'i:h'VndrI2d@n tw'Enti; 'eIt" "5 64 123 4357 14683 742359 6475328" "mixed"
 
 echo "... lv (Latvian)" # short scale
 
@@ -51,6 +51,34 @@ test_phon ru "n'ol; _:'i_:st'o t'ys;idZ; dv;'e_m;,IlI;'onnYx" "0,100002"
 test_phon ru "n'ol; _:'i_: V#d;'in_ m;,Il;I;'on V#dn'A_d;is;it;im;,IlI;'onnV#ja" "0,1000001"
 test_phon ru "dv;In'A_:tsVt; _:'i_:st'o dv'A_:tsat;tR;'i t'ys;itS;i tS;it'yr;ista# p;Vd;d;Is;'jatS'Es;t;_m;,IlI;'onnYx" "12,123456"
 
+echo "... ku (Kurdish amount before currency, issue #2628)"
+
+test_phon ku "p'endZ ,EU*'o" "€5" "currency symbol before the amount"
+test_phon ku "p'endZ ,EU*'o" "€ 5" "currency symbol and a space before the amount"
+test_phon ku "danzd'E# dUl'ar" "\$12" "dollar"
+test_phon ku "hEz'ar stERl'in" "£1000" "pound"
+test_phon ku "p'endZ ,EU*'o S'ES dUl'ar" "€5 \$6" "two amounts"
+test_phon ku "p'endZ _behn'ok p'endZ s'Ifr ,EU*'o" "€5,50" "decimal amount"
+test_phon ku "hEz'ar _behn'ok p'endZ s'Ifr ,EU*'o" "€1.000,50" "amount with a thousands separator"
+test_phon ku "mIlj'on ,EU*'o" "€1.000.000" "amount with two thousands separators"
+test_phon ku "bIh'aje we danzd'E# ,EU*'o 'E#" "Bihayê wê €12 e" "amount inside a sentence"
+test_phon ku ",EU*'o 'abdZ" "€abc" "currency symbol before a word"
+test_phon ku "_:_:p'endZ ,EU*'o" "(€5)" "amount in brackets"
+test_phon ku "_:_:p'endZ ,EU*'o" "\"€5\"" "amount in quotes"
+test_phon ku "bIh'aje_:_: p'endZ ,EU*'o_:_: 'E#" "bihayê (€5) e" "amount in brackets inside a sentence"
+test_phon ku "p'endZ h'Eta d'Eh" "5-10" "range"
+test_phon ku "p'endZ h'Eta d'Eh ,EU*'o" "€5-10" "currency symbol before a range"
+test_phon ku "p'endZ d'Eh panzd'E# ,EU*'o" "€5-10-15" "currency symbol before three digit groups"
+test_phon ku "hEz'ar ,EU*'o" "€  1.000" "currency symbol and two spaces before a grouped amount"
+test_phon ku "d'U hEz'ar _u b'Ist h'Eta b'Ist_up'endZ" "2020-25" "year range"
+test_phon ku "d'U hEz'ar _u b'Ist_utS'ar s'Ifr j'Ek s'Ifr p'endZ" "2024-01-05" "date"
+test_phon ku "d'U hEz'ar _u b'Ist_utS'ar s'Ifr j'Ek" "2024-01" "year and month"
+test_phon ku "d'U hEz'ar _u d'Eh danzd'E#" "2010-12" "year and month"
+test_phon ku "d'U hEz'ar _u d'Eh h'Eta d'U hEz'ar _u danzd'E#" "2010-2012" "year range"
+test_phon ku "s'Ifrh'Eft_!p'endZs'Ifr_! s'Ed_u b'Ist_us'e tS'ar hEz'ar _up'endZs'Ed_u S'est_uh'Eft" "0750-123-4567" "three digit groups"
+test_phon ku "hEz'ar ,EU*'o" "€1.000." "amount at the end of a sentence"
+test_phon en "d'0l3 f'aIv" "\$5" "en keeps the currency word first"
+
 # Indian style (lakh, crore)
 
 echo "... kn (Kannada)"
@@ -58,3 +86,12 @@ test_phon kn "'en.t.u 'ombat:u h'at:u hat:'ombat:u" "8 9 10 19" "units and teens
 test_phon kn "'ip:at:u ,ip:at:'aIdu m'u:vat:u n'alav,at:e:l.u t'ombat:u t'ombat:,ombat:u" "20 25 30 47 90 99" "tens"
 test_phon kn "n'a:nu:ru 'ondu s'a:vir,ada ,omba,inu:ra: n'alav,at:e:l.u" "400 1947" "hundreds and thousands"
 test_phon kn "'ondu l'aks.a 'ondu k'o:t.i" "100000 10000000" "lakh and crore"
+
+# Chinese style (myriads, zero for skipped places)
+
+echo "... yue (Cantonese, issue #778)"
+test_phon yue "s'a6p_| sa6p_| j'a1t_| ji6s'a6p_| ja1t_| b'aa3k_| j,a1t_| baa3k_| ling4_| j'a1t_| j,a1t_| baa3k_| ja1t_| s'a6p_| j,a1t_| baa3k_| j,a1t_| sa6p_| j'a1t_|" "10 11 20 100 101 110 111" "tens and hundreds"
+test_phon yue "ja1t_| c'i1n_| j,a1t_| ci1n_| ling4_| j'a1t_| j,a1t_| ci1n_| l,ing4_| ja1t_| s'a6p_| loeng5c'i1n_| l,oeng5ci1n_| l,ing4_| ja1t_| sa6p_| g'au2_|" "1000 1001 1010 2000 2019" "thousands"
+test_phon yue "ja1t_| m'aa6n_| ja1t_| m'aa6n_| _!_| l,ing4_| ja1t_| s'a6p_| ja1t_| m'aa6n_| _!_| l,ing4_| ja1t_| b'aa3k_| ja1t_| m'aa6n_| _!_| l,oeng5ci1n_| s,aa7m_| baa3k_| s,ei3sa6p_| 'ng5_| loeng5m'aa6n_| _!_| l,ing4_| ja1t_| sa6p_| g'au2_| sa6p_| m'aa6n_|" "10000 10010 10100 12345 20019 100000" "myriads"
+test_phon yue "ja1t_| j'i1k_| ja1t_| j'i1k_| _!_| _!_| ling4_| j'a1t_| ja1t_| j'i1k_| _!_| l,ing4_| ja1t_| m'aa6n_|" "100000000 100000001 100010000" "hundred millions"
+test_phon yue "l,ing4_| di2m_| ji6_| 'ng5_| s,aa7m_| di2m_| 'ng5_| j,a1t_| ci1n_| l,ing4_| ja1t_| s,a6p_| di2m_| 'ng5_|" "0.25 3.5 1010.5" "decimals"

@@ -429,7 +429,7 @@ U+32f	n,0nsI#l'abI2k
 // numeric
 
 _0	z'i@roU
-_1	w'02n
+_1	w'Vn
 _2	t'u:
 _3	Tr'i:
 _4	f'o@
@@ -579,6 +579,7 @@ ftaa	$abbrev
 fyi	$abbrev
 ghz	gIg@h3:ts	$only
 gnupg	g@'nu:pi:dZ'i:
+(grubx 64)	grub x 64 $text
 guid	g'u:Id $only
 hmm	h@m
 hiv	$abbrev
@@ -586,6 +587,7 @@ hiv	$abbrev
 ibm	$abbrev
 ibmtts	$abbrev
 icmp	$abbrev
+(idv 3)	id v 3 $text
 ietf	$abbrev
 iidc	$abbrev
 iis	$abbrev
@@ -600,6 +602,8 @@ ip	$abbrev $only
 ipa	$abbrev
 ipcc	$abbrev
 iptv	$abbrev
+(ipv 4)	ip v 4 $text
+(ipv 6)	ip v 6 $text
 irc	$abbrev
 irs	$abbrev
 isbn	$abbrev
@@ -704,13 +708,13 @@ rd	$only
 th	$only
 st	$only
 
-mr	mIst3     $dot
-mrs	mIsI2z    $dot
+mr	mIst3     $dot $nobreak
+mrs	mIsI2z    $dot $nobreak
 //ms               mIz         $dot
-dr	d0kt3	$dot
+dr	d0kt3	$dot $nobreak
 dr	$abbrev $allcaps
 lt	$dot
-prof	$dot
+prof	$dot $nobreak
 rev	$dot
 st	$dot
 
@@ -1571,6 +1575,7 @@ customer	k'Vst@m3
 cutaway		kVt@weI
 cutoff		kVt0f
 cutout		kVtaUt
+cutover		k'Vt,oUv3
 cyan		saI'an
 cymru		kVmri
 cypress		saIpr@s
@@ -2701,7 +2706,7 @@ nobody		'noUb0di
 nocturnal	$2
 nomenclature	n@mENkl@tS3
 nonsense	n0ns@ns
-nonetheless	n02nD@l'Es
+nonetheless	nVnD@l'Es
 nosedive	noUzdaIv
 nosir		noUs3:
 ?5 nosir	noUsIR
@@ -5240,7 +5245,7 @@ zune		zu:n
 // COMMON WORDS
 //*************************************************************************
 
-(no one)         'noU'w02n
+(no one)         'noU'wVn
 (no longer)      n,oU||l'0Ng3
 (no more)        n'oU,mo@
 
@@ -5265,7 +5270,7 @@ for              fO@		$u
 (for the)        f3D@2		$nounf
 (for a while)    f3@||w'aIl
 ?2 (for a while)    f3@w#'aIl
-(for one)        fO@w02n	$2 $atend
+(for one)        fO@wVn	$2 $atend
 
 to               t@5		$verbf  $alt7 // @ change to U before vowel
 (to be)          t@b%i		$pastf
@@ -5279,7 +5284,7 @@ to               tu:		$u $allcaps
 at               at#		$nounf $only $u
 (at a)           %at#@		$nounf
 (at it)          at#I2t		$atend
-(at once)        a#t_w02ns
+(at once)        a#t_wVns
 (at will)        a#t_w'Il
 (at & t)	'eIt2i:@nt'i:
 
@@ -5304,7 +5309,7 @@ unto             ,VntU
 upon             @p0n		$u2
 from             fr0m		$u
 ?3 from          frVm		$u
-(from the)       %frVmD@2
+(from the)       %fr@mD@2
 (from where)     %frVm||w'e@	$pause
 ?2 (from where)  %frVm||w#'e@	$pause
 (from which)     %frVm||w'ItS	$pause
@@ -5354,8 +5359,8 @@ was              %w0z		$pastf $only
 ?3 was           %wVz		$pastf $only
 wasn't           w,0zn-t	$pastf $only
 ?3 wasn't        wVzn-t		$pastf $only
-(was a)          w%Vza#
-(was the)        w%VzD@2
+(was a)          w%@za#
+(was the)        w%@zD@2
 wast             %w0st		$only $pastf $only
 were             %w3:		$pastf $only
 isn't            ,Iz@nt		$pastf $strend2
@@ -5445,7 +5450,7 @@ had              ,had		$atend
 (had been)       %ha#d%bIn	$pastf
 (had it)         h,adI2t
 (had them)       h,adDEm
-(had one)        hadw02n	$atend
+(had one)        hadwVn	$atend
 (had any)        h,ad||,Eni
 (had some)       h,ad||sVm
 having           ,havIN		$strend2 $pastf $only
@@ -5572,11 +5577,11 @@ your             jO@		$u $nounf $only
 their            De@		$u $nounf $only
 theirs           De@z
 
-none             n02n
-noone            noUw02n
-anyone           EnIw02n
-everyone         EvrIw02n
-someone          sVmw02n
+none             nVn
+noone            noUwVn
+anyone           EnIwVn
+everyone         EvrIwVn
+someone          sVmwVn
 
 //conjunctions
 
@@ -5629,12 +5634,12 @@ any              ,Eni		$nounf $only
 many             mEni		$nounf
 (many of)        mEnI|@v
 some             ,sVm		$nounf $unstressend $only
-(some one)       sVmw02n
-one              w02n		$nounf $onlys $unstressend
-ones             w02nz		$only $unstressend
+(some one)       sVmwVn
+one              wVn		$nounf $onlys $unstressend
+ones             wVnz		$only $unstressend
 
 this             DIs		$u+ $nounf $verbsf
-(this one)       D'Isw,02n	$verbsf
+(this one)       D'Isw,Vn	$verbsf
 that             Dat		$u $nounf $strend2 $verbsf
 (that a)         ,Dat@		$nounf
 //(that an)        ,Data#2n	$nounf
@@ -5642,7 +5647,7 @@ that             Dat		$u $nounf $strend2 $verbsf
 (that it)        Dat'It		$atend
 (that is)        Dat||'Iz	$atend
 (that was)       Da#t||w02z	$atend
-(that one)       D'atw,02n
+(that one)       D'atw,Vn
 (that the)       %DatD@2
 (that has been)  Da#tha#zbIn	$u+
 (that's been)    Da#tsbIn	$u+

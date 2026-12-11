@@ -34,10 +34,13 @@ updated languages:
 *  tlh (Klingon) -- fionnlagh
 
 bug fixes:
+*  fixed `espeak-ng.exe` losing command-line text and file names outside the Windows ANSI code page (Windows 10 1903 or later) -- austek
 *  fixed Han ideographs under the Arabic voice being spelled as "Chinese letter" instead of read with the Mandarin translator -- uyt3ar
 *  numerous buffer-overflow, out-of-bounds and memory-safety hardening fixes across number, clause, dictionary, letter-lookup, Roman-numeral, klatt and mbrola code (fuzzing-driven) -- Samuel Thibault, Rudi Heitbaum, Jiami Lin, Erik Chan
 *  fixed infinite loop in rule matching with UTF-8 input -- Samuel Thibault
 *  fixed loss of final input byte from stdin -- Samuel Thibault
+*  fixed SSML tags split over lines being spoken when the text is piped to espeak-ng -m; piped SSML is now read whole -- austek
+*  fixed an SSML voice change, such as a closing </voice> after <voice age>, being applied mid-clause, so the end of the clause used the next voice -- austek
 *  fixed big-endian architecture support in libsonic -- Samuel Thibault
 *  fixed fuzzing of MBROLA voices -- Samuel Thibault
 *  improved error reporting in libpcaudio -- Samuel Thibault
@@ -45,8 +48,10 @@ bug fixes:
 *  fixed number handling for Slovak -- Samuel Thibault
 *  handled fread errors and propagate ENS_UNEXPECTED_EOF in spect -- Rudi Heitbaum
 *  fixed %x format specifier type mismatch in SSML parsing -- Rudi Heitbaum
+*  fixed SSML tags right after a sentence-final "." being dropped: marks are now reported, and prosody, sub and say-as now apply -- austek
 *  fixed character classification to handle ZWJ and variation selectors -- Tamas Geczy
 *  fixed silently dropped emoji descriptions in Chinese, Cantonese and Thai: dictionary replacement text is now word-segmented like normal input, with nested text replacements (hanzi to pinyin) -- Alexander Epaneshnikov
+*  fixed dictionary replacement text that contains a word in another language being dropped or read as garbage (e.g. French "℗ 2020"); the word is now read in that language -- austek
 *  fixed PATH_ESPEAK_DATA macro type -- Anthony DePasquale
 *  added different voice identifier for Windows -- Charley3d
 *  increased Sonic synthesis activation threshold -- Danstiv
@@ -54,19 +59,24 @@ bug fixes:
 *  fixed reads of stale phoneme-table pointers after a mid-clause phoneme-table switch -- Alexander Epaneshnikov
 *  fixed crash when synthesizing mixed-script text that switches phoneme table mid-clause (e.g. a Latin word or ordinal under a non-Latin voice) -- Alexander Epaneshnikov
 *  fixed dictionary compilation leaking bogus entries from over-length list lines -- Ramees Muhammed
+*  fixed a "//" comment after a hyphenated dictionary entry, such as Hungarian "(ORTT-től)", being read as part of the replacement -- austek
 *  fixed Sinhala ZWJ conjunct clusters being read as separate letters instead of one conjunct -- Ramees Muhammed
 *  fixed Arabic text being spelled letter-by-letter under non-Arabic voices -- Ramees Muhammed
 *  fixed Russian decimal fractions to use feminine unit forms and numerators (e.g. "одна сотая", "две тысячных") -- Danil Kostenkov
+*  added the `$nobreak` dictionary attribute: a dot after the word does not end the clause. English Mr, Mrs, Dr and Prof use it, so "Mr. Smith" now sounds like "Mr Smith" -- austek
 *  fixed Kurdish (ku) word stress for the oblique plural suffix and for negated/imperative/preverb-prefixed verbs and subject pronouns -- austek
 *  fixed Kurdish (ku) numbers from one billion up being read as "thousand million"; they now use milyar (10^9) and trilyon (10^12) -- austek
 *  fixed the Kurdish (ku) number four being read "car" (dZ) instead of "çar" (tS) -- austek
 *  fixed Kurdish (ku) numbers written with a dot as thousands separator and a comma as decimal separator ("1.502", "2,5"), which were read as decimals and as two separate numbers -- austek
 *  fixed the Kurdish (ku) decimal point being read "xal" instead of "bêhnok" -- austek
+*  fixed Kurdish (ku) amounts with a leading currency symbol being read currency first ("€5" is now "pênc euro", not "euro pênc") -- austek
+*  fixed Kurdish (ku) number ranges being read without "heta" ("5-10" is now "pênc heta deh", not "pênc deh") -- austek
 *  fixed flag emoji written without whitespace being spelled out codepoint by codepoint instead of read as country names -- Alexander Epaneshnikov
 *  fixed subdivision flag emoji (England, Scotland, Wales) being read as "black flag" -- Alexander Epaneshnikov
 *  fixed the first letter of emoji descriptions being dropped when it is a non-ASCII capital ("Казахстан" was read as "азахстан") -- Alexander Epaneshnikov
 *  fixed hyphenated emoji descriptions losing everything from the hyphen on, which left flags such as 🇧🇫 silent in 84 languages -- Alexander Epaneshnikov
 *  fixed word and phoneme event positions drifting past the audio they belong to at speech rates where libsonic compresses the output, which broke word-boundary highlighting for API callers -- Alexander Epaneshnikov
+*  fixed the position and end_position of espeak_Synth being off by one, and the last clause being spoken twice when end_position stops the text -- austek
 *  fixed out-of-bounds accesses when loading sound icon files referenced by SSML <audio src> -- Nexory
 *  fixed formant_factor being computed against the old default pitch base of 82 instead of the current default of 80, which shifted formant frequencies for every voice with an explicit pitch setting -- Ishan Ajwani
 

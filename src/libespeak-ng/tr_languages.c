@@ -693,6 +693,7 @@ Translator *SelectTranslator(const char *name)
 		tr->langopts.stress_rule = STRESSPOSN_1L;
 		tr->langopts.stress_flags = 0x08;
 		tr->langopts.numbers = NUM_HUNDRED_AND | NUM_ROMAN | NUM_1900;
+		tr->langopts.numbers2 = NUM2_ENGLISH_ORDINAL_SUFFIX;
 		tr->langopts.max_digits = 33;
 		tr->langopts.param[LOPT_COMBINE_WORDS] = 2; // allow "mc" to cmbine with the following word
 		tr->langopts.suffix_add_e = 'e';
@@ -1007,6 +1008,7 @@ Translator *SelectTranslator(const char *name)
 	}
 		break;
 	case L('h', 'y'): // Armenian
+	case L3('h', 'y', 'w'): // West Armenian
 	{
 		static const short stress_lengths_hy[8] = { 250, 200,  250, 250,  0, 0,  250, 250 };
 		static const char hy_vowels[] = { 0x31, 0x35, 0x37, 0x38, 0x3b, 0x48, 0x55, 0 };
@@ -1207,6 +1209,7 @@ Translator *SelectTranslator(const char *name)
 		tr->langopts.stress_rule = STRESSPOSN_1RU; // stress on the last syllable, before any explicitly unstressed syllable
 
 		tr->langopts.numbers = NUM_DECIMAL_COMMA | NUM_HUNDRED_AND | NUM_AND_UNITS | NUM_OMIT_1_HUNDRED | NUM_AND_HUNDRED;
+		tr->langopts.numbers2 = NUM2_CURRENCY_AFTER;
 		tr->langopts.max_initial_consonants = 2;
 	}
 		break;
@@ -1682,8 +1685,8 @@ Translator *SelectTranslator(const char *name)
 		tr->langopts.listx = 1; // compile *_listx after *_list
 		if (name2 == L3('y', 'u', 'e')) {
 			tr->langopts.numbers = NUM_DEFAULT;
-			tr->langopts.numbers2 = NUM2_ZERO_TENS;
-			tr->langopts.break_numbers = BREAK_INDIVIDUAL;
+			tr->langopts.numbers2 = NUM2_ZERO_TENS | NUM2_ONE_TEN | NUM2_MYRIADS;
+			tr->langopts.break_numbers = BREAK_MYRIADS;
 		}
 	}
 		break;

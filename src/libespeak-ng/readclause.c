@@ -155,6 +155,12 @@ int Eof(void)
 	return text_decoder_eof(p_decoder);
 }
 
+/* True while a character split off the previous clause is still unread, so input remains after Eof(). */
+bool SplitCharPending(void)
+{
+	return ungot_char2 != 0;
+}
+
 static int GetC(void)
 {
 	int c1;
@@ -171,6 +177,12 @@ static int GetC(void)
 static void UngetC(int c)
 {
 	ungot_char = c;
+}
+
+static void DiscardRemainingInput(void)
+{
+	while (!Eof())
+		GetC();
 }
 
 const char *WordToString2(char buf[5], unsigned int word)
@@ -200,6 +212,48 @@ static const char *LookupSpecial(Translator *tr, const char *string, char *text_
 		return text_out;
 	}
 	return NULL;
+}
+
+static unsigned int LastWordAsDictionaryKey(const Translator *tr,const char *buf, int end, char word[N_WORD_BYTES])
+{
+	int start = end;
+	int len = 0;
+	int c;
+	unsigned int word_flags = FLAG_ALL_UPPER;
+
+	while ((start > 0) && !isspace((unsigned char)buf[start-1]))
+		start--;
+	while ((start < end) && (len < N_WORD_BYTES - 6)) {
+		start += utf8_in(&c, &buf[start]);
+		if ((len == 0) && iswupper(c))
+			word_flags |= FLAG_FIRST_UPPER;
+		if (iswlower(c))
+			word_flags &= ~FLAG_ALL_UPPER;
+		if ((len > 0) || iswalpha(c)) {
+			int n_bytes = utf8_out(towlower2(c, tr), &word[len]);
+			if (n_bytes < 1)
+				break;
+			len += n_bytes;
+		}
+	}
+	word[len] = ' ';
+	word[len+1] = 0;
+	return word_flags;
+}
+
+static bool IsNoBreakAbbreviation(Translator *tr, const char *buf, int end)
+{
+	char word[N_WORD_BYTES];
+	char phonemes[N_PHONEME_BYTES];
+	char *word1 = word;
+	unsigned int flags[2] = { 0, FLAG_LOOKUP_SYMBOL };
+	WORD_TAB wtab = { .flags = FLAG_HAS_DOT | FLAG_NO_TRACE };
+
+	wtab.flags |= LastWordAsDictionaryKey(tr, buf, end, word);
+	if (word[0] == ' ')
+		return false;
+	LookupDictList(tr, &word1, phonemes, flags, 0, &wtab, 1);
+	return (flags[1] & FLAG_NO_BREAK) != 0;
 }
 
 static const char *LookupCharName(char buf[N_CHARNAME_BUF], Translator *tr, int c, bool only)
@@ -472,8 +526,8 @@ static bool IgnoreOrReplaceChar(Translator *tr, int *c1) {
     return false;
 }
 
-static int CheckPhonemeMode(int option_phoneme_input, int phoneme_mode, int c1, int c2) {
-		if (option_phoneme_input) {
+static int CheckPhonemeMode(int phoneme_input, int phoneme_mode, int c1, int c2) {
+		if (phoneme_input) {
 			if (phoneme_mode > 0)
 				phoneme_mode--;
 			else if ((c1 == '[') && (c2 == '['))
@@ -546,11 +600,16 @@ int ReadClause(Translator *tr, char *buf, short *charix, int *charix_top, int n_
 
 	while (!Eof() || (ungot_char != 0) || (ungot_char2 != 0) || (ungot_string_ix >= 0)) {
 		if (!iswalnum(c1)) {
-			if ((end_character_position > 0) && (count_characters > end_character_position)) {
-				return CLAUSE_EOF;
+			// The positions count from 1, and count_characters counts from 0.
+			if ((end_character_position > 0) && (count_characters + 1 > end_character_position)) {
+				// The text ends only when the input is used up; with input left, the clause is read again.
+				DiscardRemainingInput();
+				ungot_char2 = 0;
+				ungot_string_ix = -1;
+				break;
 			}
 
-			if ((skip_characters > 0) && (count_characters >= skip_characters)) {
+			if ((skip_characters > 0) && (count_characters + 1 >= skip_characters)) {
 				// reached the specified start position
 				// don't break a word
 				clear_skipping_text = true;
@@ -642,6 +701,8 @@ int ReadClause(Translator *tr, char *buf, short *charix, int *charix_top, int n_
 					terminator = ProcessSsmlTag(xml_buf, buf, &ix, n_buf, xmlbase, &audio_text, current_voice_id, &base_voice, base_voice_variant_name, &ignore_text, &clear_skipping_text, &sayas_mode, &sayas_start, ssml_stack, &n_ssml_stack, &n_param_stack, (int *)speech_parameters);
 
 					if (terminator != 0) {
+						if (end_clause_after_tag)
+							RemoveChar(&buf[end_clause_index]); // delete clause-end punctuation
 						TerminateBufWithSpaceAndZero(buf, ix, NULL);
 
 						if (terminator & CLAUSE_TYPE_VOICE_CHANGE)
@@ -808,7 +869,8 @@ int ReadClause(Translator *tr, char *buf, short *charix, int *charix_top, int n_
 				if (!iswspace(c1)) {
 					if (!IsAlpha(c1) || !iswlower(c1)) {
 						ungot_char2 = c1;
-						TerminateBufWithSpaceAndZero(buf, end_clause_index, &c2);
+						RemoveChar(&buf[end_clause_index]);
+						TerminateBufWithSpaceAndZero(buf, ix, &c2);
 						return end_clause_after_tag;
 					}
 					end_clause_after_tag = 0;
@@ -921,6 +983,9 @@ int ReadClause(Translator *tr, char *buf, short *charix, int *charix_top, int n_
 						} 
 						if (iswlower(c_next) && tr->langopts.lowercase_sentence == false) {
 							// next word has no capital letter, this dot is probably from an abbreviation
+							is_end_clause = false;
+						}
+						if (is_end_clause && iswupper(c_next) && IsNoBreakAbbreviation(tr, buf, ix)) {
 							is_end_clause = false;
 						}
 						if (any_alnum == false) {

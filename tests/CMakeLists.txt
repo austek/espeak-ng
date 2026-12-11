@@ -64,6 +64,15 @@ compiled_test(voice_params_bounds)
 compiled_test(voices_bounds)
 compiled_test(wavegen_peaks_bounds)
 
+if (MSVC)
+  add_test(
+    NAME windows-utf8-args
+    COMMAND ${ESPEAK_RUN_ENV} $<TARGET_FILE:espeak-ng-bin> -q -x -v ar "مرحبا"
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/..
+  )
+  set_tests_properties(windows-utf8-args PROPERTIES PASS_REGULAR_EXPRESSION "mRHb")
+endif()
+
 if (SHELL AND UNIX)
 
 shell_test(bom)
@@ -72,8 +81,10 @@ shell_test(non-executable-files-with-executable-bit)
 shell_test(cmd_options)
 shell_test(truncated-data)
 shell_test(cli-exit-codes)
+shell_test(cli-encoding)
 shell_test(dictionary)
 shell_test(dictionary-compile)
+shell_test(dictionary-compile-hyw)
 shell_test(language-numbers-cardinal)
 shell_test(language-numbers-ordinal)
 shell_test(language-phonemes)

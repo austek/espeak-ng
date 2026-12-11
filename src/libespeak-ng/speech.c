@@ -98,7 +98,7 @@ void cancel_audio(void)
 #endif
 }
 
-static int dispatch_audio(short *outbuf, int length, espeak_EVENT *event)
+static int dispatch_audio(short *samples, int length, espeak_EVENT *event)
 {
 	int a_wave_can_be_played = 1;
 #if USE_ASYNC
@@ -155,8 +155,8 @@ static int dispatch_audio(short *outbuf, int length, espeak_EVENT *event)
 #endif
 
 #if USE_LIBPCAUDIO
-		if (outbuf && length && a_wave_can_be_played) {
-			int error = audio_object_write(my_audio, (char *)outbuf, 2*length);
+		if (samples && length && a_wave_can_be_played) {
+			int error = audio_object_write(my_audio, (char *)samples, 2*length);
 			if (error != 0)
 				fprintf(stderr, "audio write error: %s\n", audio_object_strerror(my_audio, error));
 		}
@@ -185,14 +185,14 @@ static int dispatch_audio(short *outbuf, int length, espeak_EVENT *event)
 		break;
 	case 0:
 		if (synth_callback)
-			synth_callback(outbuf, length, event);
+			synth_callback(samples, length, event);
 		break;
 	}
 
 	return a_wave_can_be_played == 0; // 1 = stop synthesis, -1 = error
 }
 
-static int create_events(short *outbuf, int length, espeak_EVENT *event_list)
+static int create_events(short *samples, int length, espeak_EVENT *events)
 {
 	int finished;
 	int i = 0;
@@ -208,8 +208,8 @@ static int create_events(short *outbuf, int length, espeak_EVENT *event_list)
 		if (event_list_ix == 0)
 			event = NULL;
 		else
-			event = event_list + i;
-		finished = dispatch_audio((short *)outbuf, length, event);
+			event = events + i;
+		finished = dispatch_audio((short *)samples, length, event);
 		length = 0; // the wave data are played once.
 		i++;
 	} while ((i < event_list_ix) && !finished);
@@ -487,8 +487,11 @@ static espeak_ng_STATUS Synthesize(unsigned int unique_identifier, const void *t
 
 		if ((my_mode & ENOUTPUT_MODE_SPEAK_AUDIO) == ENOUTPUT_MODE_SPEAK_AUDIO) {
 			finished = create_events((short *)outbuf, length, event_list);
-			if (finished < 0)
+			if (finished < 0) {
+				// apply the voice change from the last clause, which the next text discards
+				ApplyPendingVoiceChange();
 				return ENS_AUDIO_ERROR;
+			}
 		} else if (synth_callback)
 			finished = synth_callback((short *)outbuf, length, event_list);
 		if (finished) {
@@ -523,7 +526,7 @@ static espeak_ng_STATUS Synthesize(unsigned int unique_identifier, const void *t
 	}
 }
 
-void MarkerEvent(int type, unsigned int char_position, int value, int value2, unsigned char *out_ptr)
+void MarkerEvent(int type, unsigned int char_position, int value, int value2, const unsigned char *marker_ptr)
 {
 	// type: 1=word, 2=sentence, 3=named mark, 4=play audio, 5=end, 7=phoneme
 	espeak_EVENT *ep;
@@ -539,13 +542,16 @@ void MarkerEvent(int type, unsigned int char_position, int value, int value2, un
 	ep->text_position = char_position & 0xffffff;
 	ep->length = char_position >> 24;
 
-#if !USE_MBROLA
-	static const int mbrola_delay = 0;
+#if USE_MBROLA
+	const int sample_delay = mbrola_delay;
+#else
+	const int sample_delay = 0;
 #endif
 
-	time = ((double)(count_samples + mbrola_delay + (out_ptr - out_start)/2)*1000.0)/samplerate;
+	const long marker_sample = count_samples + sample_delay + (marker_ptr - out_start)/2;
+	time = ((double)marker_sample*1000.0)/samplerate;
 	ep->audio_position = (int)time;
-	ep->sample = (count_samples + mbrola_delay + (out_ptr - out_start)/2);
+	ep->sample = (int)marker_sample;
 
 	if ((type == espeakEVENT_MARK) || (type == espeakEVENT_PLAY))
 		ep->id.name = &namedata[value];
@@ -571,18 +577,19 @@ void RescaleEventSamples(int length_pre, int length_post)
 	// linear mapping is an approximation; what it guarantees is that an event
 	// never points past the audio its buffer produced.
 
-#if !USE_MBROLA
-	static const int mbrola_delay = 0;
+#if USE_MBROLA
+	const int sample_delay = mbrola_delay;
+#else
+	const int sample_delay = 0;
 #endif
-	int base;
 
 	if ((event_list == NULL) || (length_pre <= 0) || (length_pre == length_post))
 		return;
 
 	// count_samples is not advanced for this buffer until WavegenFill() has
 	// returned, so it still holds the total emitted by preceding buffers --
-	// the same base MarkerEvent() used.
-	base = count_samples + mbrola_delay;
+	// the same base MarkerEvent() used, truncated the same way as ep->sample.
+	const int base = (int)(count_samples + sample_delay);
 
 	for (int ix = 0; ix < event_list_ix; ix++) {
 		espeak_EVENT *ep = &event_list[ix];
@@ -918,6 +925,35 @@ ESPEAK_API void espeak_SetPhonemeTrace(int phonememode, FILE *stream)
 		f_trans = stderr;
 }
 
+static char *clause_phonemes = NULL; // the joined result of a clause synthesized in pieces
+
+static bool AppendClausePhonemes(size_t *length, const char *part)
+{
+	size_t part_length = strlen(part);
+	char *joined = (char *)realloc(clause_phonemes, *length + part_length + 2);
+	if (joined == NULL)
+		return false;
+	clause_phonemes = joined;
+	if (*length > 0)
+		clause_phonemes[(*length)++] = ' ';
+	memcpy(&clause_phonemes[*length], part, part_length + 1);
+	*length += part_length;
+	return true;
+}
+
+// Translate the rest of a pending clause, returning the phonemes of all its pieces.
+static const char *JoinClausePhonemes(const char *first, int phonememode, int *terminator)
+{
+	size_t length = 0;
+	bool joined = AppendClausePhonemes(&length, first);
+
+	while (joined && ClauseIsPending()) {
+		TranslateClauseWithTerminator(translator, NULL, NULL, terminator);
+		joined = AppendClausePhonemes(&length, GetTranslatedPhonemeString(phonememode));
+	}
+	return joined ? clause_phonemes : NULL;
+}
+
 ESPEAK_API const char* espeak_TextToPhonemesWithTerminator(const void** textptr, int textmode, int phonememode, int* terminator)
 {
 	/* phoneme_mode
@@ -935,10 +971,14 @@ ESPEAK_API const char* espeak_TextToPhonemesWithTerminator(const void** textptr,
 	if (text_decoder_decode_string_multibyte(p_decoder, *textptr, translator->encoding, textmode) != ENS_OK)
 		return NULL;
 
+	DiscardPendingClause();
 	TranslateClauseWithTerminator(translator, NULL, NULL, terminator);
+	const char *phonemes = GetTranslatedPhonemeString(phonememode);
+	if (ClauseIsPending())
+		phonemes = JoinClausePhonemes(phonemes, phonememode, terminator);
 	*textptr = text_decoder_get_buffer(p_decoder);
 
-	return GetTranslatedPhonemeString(phonememode);
+	return phonemes;
 }
 
 ESPEAK_API const char *espeak_TextToPhonemes(const void **textptr, int textmode, int phonememode)
@@ -1017,6 +1057,8 @@ ESPEAK_NG_API espeak_ng_STATUS espeak_ng_Terminate(void)
 	translator2 = NULL;
 	DeleteTranslator(translator3);
 	translator3 = NULL;
+	DeleteTranslator(translator4);
+	translator4 = NULL;
 	InitNamedata();
 
 	if (p_decoder != NULL) {
@@ -1024,16 +1066,20 @@ ESPEAK_NG_API espeak_ng_STATUS espeak_ng_Terminate(void)
 		p_decoder = NULL;
 	}
 
+	DiscardPendingClause();
+	free(clause_phonemes);
+	clause_phonemes = NULL;
+
 	WavegenFini();
 
 	return ENS_OK;
 }
 
 static const char version_string[] = PACKAGE_VERSION;
-ESPEAK_API const char *espeak_Info(const char **ptr)
+ESPEAK_API const char *espeak_Info(const char **path_data)
 {
-	if (ptr != NULL)
-		*ptr = path_home;
+	if (path_data != NULL)
+		*path_data = path_home;
 	return version_string;
 }
 

@@ -32,10 +32,6 @@ To build eSpeak NG on Windows, you will need:
 4. the [pcaudiolib](https://github.com/espeak-ng/pcaudiolib) project checked out to
    `src` (as `src/pcaudiolib`).
 
-Optionally, you need:
-
-1. sox (http://sox.sourceforge.net/) to enable audio output for SSML <audio> tag
-
 __NOTE:__ SAPI 5 voices are not currently available in this release of eSpeak NG.
 There is an [issue](https://github.com/espeak-ng/espeak-ng/issues/7) to track
 support for this feature.
@@ -80,7 +76,6 @@ Optionally, you need:
 3.  the [sonic](https://github.com/espeak-ng/sonic) development library to
     enable sonic audio speed up support;
 4.  the `ronn` man-page markdown processor to build the man pages.
-5. sox (http://sox.sourceforge.net/) to enable audio output for SSML <audio> tag
 
 To build the documentation, you need:
 
@@ -94,6 +89,7 @@ be installed using the following commands:
 | cmake         | `sudo apt-get install cmake`                                     |
 | c99 compiler  | `sudo apt-get install gcc g++`                                   |
 | sonic         | `sudo apt-get install libsonic-dev`                              |
+| sndfile, samplerate | `sudo apt-get install libsndfile1-dev libsamplerate0-dev`  |
 | ronn          | `sudo apt-get install ronn`                                      |
 | kramdown      | `sudo apt-get install kramdown`                                  |
 
@@ -177,6 +173,7 @@ The following CMake options control which eSpeak NG features are enabled:
 | `-DUSE_SPEECHPLAYER` | Enable the speechPlayer Klatt implementation.| ON      |
 | `-DUSE_MBROLA`       | Enable MBROLA voice support.                 | ON (if available) |
 | `-DUSE_LIBSONIC`     | Use the sonic library to support higher WPM. | ON (if available) |
+| `-DUSE_LIBSNDFILE`   | Use libsndfile and libsamplerate to play SSML `<audio>` and sound icon files that are not mono 16 bit WAV at the voice sample rate. | ON (if available) |
 | `-DUSE_ASYNC`        | Enable asynchronous commands.                | ON (if pthread available) |
 | `-DUSE_LIBPCAUDIO`   | Use libpcaudio for sound output.             | ON (if available) |
 | `-DCOMPILE_INTONATIONS` | Compile intonation data.                  | ON      |
