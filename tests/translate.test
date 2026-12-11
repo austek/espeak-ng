@@ -550,6 +550,8 @@ test_phon en "${LONG_PHON% }" "${LONG_TEXT% }" "350 words in one clause"
 # the .group ְ rule consumes a lone shva with no output
 test_phon he "g'i" "גִּיְּ" "he gimel hiriq dagesh yod shva dagesh"
 test_phon he "g'iboR" "גִּבּוֹר" "he gimel hiriq dagesh, bet dagesh, vav holam"
+test_phon he "b'e" "$(printf '\327\221\326\266\326\274')" "he bet segol dagesh"
+test_phon he "b'e" "$(printf '\327\221\326\274\326\266')" "he bet dagesh segol"
 
 # de: titles are expanded and their dot gets only a short pause; the clause still splits (#2340)
 test_phon de "d'Okto:r
