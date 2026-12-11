@@ -2289,7 +2289,7 @@ static int TranslateNumberParts(Translator *tr, ClauseScan *s, int ix, NumberPar
 	return dict_flags;
 }
 
-static int TranslateNumberWord(Translator *tr, ClauseScan *s, int ix, char *word, int n_digits)
+static int TranslateNumberWord(Translator *tr, ClauseScan *s, int ix, const char *word, int n_digits)
 {
 	NumberParts np;
 
