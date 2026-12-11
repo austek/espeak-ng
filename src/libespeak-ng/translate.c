@@ -638,7 +638,7 @@ static bool BeginWord(const char *word, WORD_TAB *wtab, int word_flags)
 	return n_ph_list2 < N_PH_LIST2-7-2;
 }
 
-static int TranslatePhonemeInput(char *word)
+static int TranslatePhonemeInput(const char *word)
 {
 	// The input is in phoneme mnemonics, not language text
 	int bad_phoneme;
@@ -655,10 +655,15 @@ static int TranslatePhonemeInput(char *word)
 
 static void CopyWordText(WordTranslation *w)
 {
-	int c2;
 	int ix = 0;
 
-	while (((c2 = w->copy[ix] = w->word[ix]) != ' ') && (c2 != 0) && (ix < N_WORD_BYTES)) ix++;
+	for (;;) {
+		char ch = w->word[ix];
+		w->copy[ix] = ch;
+		if ((ch == ' ') || (ch == 0) || (ix >= N_WORD_BYTES))
+			break;
+		ix++;
+	}
 	w->copy_len = ix;
 }
 
@@ -862,7 +867,7 @@ static void AddSyllabicPhoneme(PhonemeScan *s)
 	// mark the previous phoneme as a syllabic consonant
 	s->prev_vowel = n_ph_list2-1;
 	ph_list2[s->prev_vowel].synthflags |= SFLAG_SYLLABLE;
-	ph_list2[s->prev_vowel].stresslevel = s->next_stress;
+	ph_list2[s->prev_vowel].stresslevel = (unsigned char)s->next_stress;
 }
 
 static void AddVowelStress(PhonemeScan *s)
@@ -874,7 +879,7 @@ static void AddVowelStress(PhonemeScan *s)
 		any_stressed_words = true;
 
 	if ((s->prev_vowel >= 0) && (n_ph_list2-1) != s->prev_vowel)
-		ph_list2[n_ph_list2-1].stresslevel = s->stress; // set stress for previous consonant
+		ph_list2[n_ph_list2-1].stresslevel = (unsigned char)s->stress; // set stress for previous consonant
 
 	ph_list2[n_ph_list2].synthflags |= SFLAG_SYLLABLE;
 	s->prev_vowel = n_ph_list2;
@@ -884,18 +889,18 @@ static void AddVowelStress(PhonemeScan *s)
 		s->max_stress_ix = n_ph_list2;
 	}
 	if (s->next_tone != 0) {
-		ph_list2[n_ph_list2].tone_ph = s->next_tone;
+		ph_list2[n_ph_list2].tone_ph = (unsigned char)s->next_tone;
 		s->next_tone = 0;
 	}
 }
 
-static void AddPlainPhoneme(Translator *tr, PhonemeScan *s, unsigned char ph_code, const PHONEME_TAB *ph)
+static void AddPlainPhoneme(const Translator *tr,PhonemeScan *s, unsigned char ph_code, const PHONEME_TAB *ph)
 {
 	ph_list2[n_ph_list2].phcode = ph_code;
 	ph_list2[n_ph_list2].tone_ph = 0;
-	ph_list2[n_ph_list2].synthflags = embedded_flag | s->found_dict_flag;
+	ph_list2[n_ph_list2].synthflags = (unsigned short)(embedded_flag | s->found_dict_flag);
 	embedded_flag = 0;
-	ph_list2[n_ph_list2].sourceix = s->srcix;
+	ph_list2[n_ph_list2].sourceix = (unsigned short)s->srcix;
 	s->srcix = 0;
 
 	if (ph->type == phVOWEL)
@@ -905,7 +910,7 @@ static void AddPlainPhoneme(Translator *tr, PhonemeScan *s, unsigned char ph_cod
 		ph_list2[n_ph_list2].synthflags |= SFLAG_LENGTHEN;
 	}
 
-	ph_list2[n_ph_list2].stresslevel = s->stress;
+	ph_list2[n_ph_list2].stresslevel = (unsigned char)s->stress;
 	n_ph_list2++;
 	s->first_phoneme = false;
 }
@@ -964,7 +969,7 @@ static void FinishWord(Translator *tr, const WordTranslation *w, const PhonemeSc
 
 	// don't set new-word if there is a hyphen before it
 	if ((w->word_flags & FLAG_HYPHEN) == 0)
-		plist2->sourceix = s->source_ix;
+		plist2->sourceix = (unsigned short)s->source_ix;
 
 	tr->end_stressed_vowel = 0;
 	if ((s->stress >= 4) && (phoneme_tab[ph_list2[n_ph_list2-1].phcode]->type == phVOWEL))
