@@ -915,7 +915,7 @@ static void AddPlainPhoneme(const Translator *tr,PhonemeScan *s, unsigned char p
 	s->first_phoneme = false;
 }
 
-static void AddWordPhoneme(Translator *tr, PhonemeScan *s, unsigned char ph_code, const PHONEME_TAB *ph)
+static void AddWordPhoneme(const Translator *tr,PhonemeScan *s, unsigned char ph_code, const PHONEME_TAB *ph)
 {
 	if (ph->type == phSTRESS)
 		AddStressPhoneme(s, ph, ph_code);
