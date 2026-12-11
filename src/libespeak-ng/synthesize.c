@@ -1592,6 +1592,8 @@ static void GeneratePhoneme(const GenerateContext *c, bool done_phoneme_marker)
 	case phVOWEL:
 		GenerateVowel(c, done_phoneme_marker);
 		break;
+	default:
+		break;
 	}
 }
 

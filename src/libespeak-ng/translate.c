@@ -658,7 +658,8 @@ static void CopyWordText(WordTranslation *w)
 	int ix = 0;
 
 	for (;;) {
-		char ch = w->copy[ix] = w->word[ix];
+		char ch = w->word[ix];
+		w->copy[ix] = ch;
 		if ((ch == ' ') || (ch == 0) || (ix >= N_WORD_BYTES))
 			break;
 		ix++;
@@ -2385,8 +2386,11 @@ static int TranslateNumberParts(Translator *tr, ClauseScan *s, int ix, NumberPar
 		// keep wflags for each part, for FLAG_HYPHEN_AFTER
 		dict_flags = TranslateWord2(tr, pw, &np->wtab[nw], np->wtab_count - nw, s->words[ix].pre_pause);
 		nw++;
-		while (pw < np->end && *pw++ != ' ')
-			;
+		while (pw < np->end) {
+			char c = *pw++;
+			if (c == ' ')
+				break;
+		}
 		s->words[ix].pre_pause = 0;
 	}
 	return dict_flags;
@@ -2543,6 +2547,7 @@ static void TranslateWholeClause(Translator *tr)
 	FinishScan(tr, &s, terminator);
 	TranslateClauseWords(tr, &s, terminator, &clause_pause, &tone);
 	EndClause(&s, terminator, clause_pause, tone, starts_sentence);
+	tr->clause_end = NULL;
 }
 
 // A piece ends before a word, if one starts within the limit.
