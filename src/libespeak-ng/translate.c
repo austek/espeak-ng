@@ -935,7 +935,7 @@ static void AddWordPhoneme(const Translator *tr,PhonemeScan *s, unsigned char ph
 		AddPlainPhoneme(tr, s, ph_code, ph);
 }
 
-static void AddWordPhonemes(Translator *tr, PhonemeScan *s, const unsigned char *p, int word_flags)
+static void AddWordPhonemes(const Translator *tr,PhonemeScan *s, const unsigned char *p, int word_flags)
 {
 	unsigned char ph_code;
 
