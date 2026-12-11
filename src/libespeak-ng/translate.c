@@ -1448,53 +1448,54 @@ static void MoveCurrencyAfterNumber(const Translator *tr, const char *sbuf, WORD
 	}
 }
 
-// Translate the next clause of the input into ph_list2.
-static void TranslateWholeClause(Translator *tr)
-{
-	int ix;
-	int c;
-	int cc = 0;
-	unsigned int source_index = 0;
-	int source_index_word = 0;
-	int prev_in;
-	int prev_out = ' ';
-	int prev_in_save = 0;
-	int next_in;
-	int next_in_nbytes;
-	int char_inserted = 0;
-	int clause_pause;
-	int pre_pause_add = 0;
-	int all_upper_case = FLAG_ALL_UPPER;
-	int alpha_count = 0;
-	bool finished = false;
-	bool single_quoted = false;
-	bool phoneme_mode = false;
-	int dict_flags = 0; // returned from dictionary lookup
-	int word_flags; // set here
-	int next_word_flags;
-	bool new_sentence2;
-	int embedded_count = 0;
-	int letter_count = 0;
-	bool space_inserted = false;
-	bool syllable_marked = false;
-	bool decimal_sep_count = false;
-	char *word;
-	char *p;
-	int j, k;
-	int n_digits;
-	int charix_top = 0;
-
+typedef struct {
 	short charix[N_TR_SOURCE+4];
 	WORD_TAB words[N_CLAUSE_WORDS];
-	int word_count = 0; // index into words
-
 	char sbuf[N_TR_SOURCE * 3]; // a Hangul syllable (3 bytes) can become 3 jamo (9 bytes)
+	int charix_top;
+	int word_count; // index into words
+	int ix; // write position in sbuf
+	unsigned int source_index;
+	unsigned int prev_source_index;
+	int source_index_word;
+	int c;
+	int cc;
+	int prev_in;
+	int prev_in_save;
+	int prev_out;
+	int prev_out2;
+	int next_in;
+	int next_in_nbytes;
+	int char_inserted;
+	int pre_pause_add;
+	int all_upper_case;
+	int alpha_count;
+	int word_flags;
+	int next_word_flags;
+	int embedded_count;
+	int letter_count;
+	bool finished;
+	bool single_quoted;
+	bool phoneme_mode;
+	bool space_inserted;
+	bool syllable_marked;
+	bool decimal_sep_count;
+} ClauseScan;
 
-	int terminator;
-	int tone;
+typedef struct {
+	bool join;
+	bool split;
+} EmojiSplit;
 
-	MAKE_MEM_UNDEFINED(&clause.voice_change_name, sizeof(clause.voice_change_name));
+typedef struct {
+	char buf[150];
+	WORD_TAB wtab[N_CLAUSE_WORDS]; // copy of 'words', when splitting numbers into parts
+	int wtab_count;
+	char *end;
+} NumberParts;
 
+static void BeginClause(void)
+{
 	embedded_ix = 0;
 	embedded_read = 0;
 	embedded_start = 0;
@@ -1505,44 +1506,59 @@ static void TranslateWholeClause(Translator *tr)
 	if ((clause_start_char = count_characters) < 0)
 		clause_start_char = 0;
 	clause_start_word = count_words + 1;
+}
 
-	for (ix = 0; ix < N_TR_SOURCE; ix++)
-		charix[ix] = 0;
+static int ReadClauseText(Translator *tr, ClauseScan *s, int *tone)
+{
+	for (int ix = 0; ix < N_TR_SOURCE; ix++)
+		s->charix[ix] = 0;
+	s->charix_top = 0;
 	MAKE_MEM_UNDEFINED(&source, sizeof(source));
-	terminator = ReadClause(tr, source, charix, &charix_top, N_TR_SOURCE, &tone, clause.voice_change_name);
+	int terminator = ReadClause(tr, source, s->charix, &s->charix_top, N_TR_SOURCE, tone, clause.voice_change_name);
 	clause.reported_terminator = terminator;
 
-	if (tone == 0)
-		tone = (terminator & CLAUSE_INTONATION_TYPE) >> 12; // tone type not overridden in ReadClause, use default
+	if (*tone == 0)
+		*tone = (terminator & CLAUSE_INTONATION_TYPE) >> 12; // tone type not overridden in ReadClause, use default
 
-	charix[charix_top+1] = 0;
-	charix[charix_top+2] = 0x7fff;
-	charix[charix_top+3] = 0;
+	s->charix[s->charix_top+1] = 0;
+	s->charix[s->charix_top+2] = 0x7fff;
+	s->charix[s->charix_top+3] = 0;
+	return terminator;
+}
 
-	clause_pause = (terminator & CLAUSE_PAUSE) * 10; // mS
+static int ClausePauseMs(int terminator)
+{
+	int clause_pause = (terminator & CLAUSE_PAUSE) * 10; // mS
 	if (terminator & CLAUSE_PAUSE_LONG)
 		clause_pause = clause_pause * 32; // pause value is *320mS not *10mS
+	return clause_pause;
+}
 
-	for (p = source; *p != 0; p++) {
-		if (!isspace2(*p))
-			break;
-	}
+// Returns true when this clause starts a sentence.
+static bool BeginSentence(Translator *tr, int *terminator, int *clause_pause)
+{
+	const char *p = source;
+	bool new_sentence2;
+
+	while ((*p != 0) && isspace2(*p))
+		p++;
+
 	if (*p == 0) {
 		// No characters except spaces. This is not a sentence.
 		// Don't add this pause, just make up the previous pause to this value;
-		clause_pause -= max_clause_pause;
-		if (clause_pause < 0)
-			clause_pause = 0;
+		*clause_pause -= max_clause_pause;
+		if (*clause_pause < 0)
+			*clause_pause = 0;
 
 		if (new_sentence)
-			terminator |= CLAUSE_TYPE_SENTENCE; // carry forward an end-of-sentence indicator
-		max_clause_pause += clause_pause;
+			*terminator |= CLAUSE_TYPE_SENTENCE; // carry forward an end-of-sentence indicator
+		max_clause_pause += *clause_pause;
 		new_sentence2 = false;
 	} else {
-		max_clause_pause = clause_pause;
+		max_clause_pause = *clause_pause;
 		new_sentence2 = new_sentence;
 	}
-	tr->clause_terminator = terminator;
+	tr->clause_terminator = *terminator;
 
 	if (new_sentence2) {
 		count_sentences++;
@@ -1552,7 +1568,11 @@ static void TranslateWholeClause(Translator *tr)
 				skipping_text = false;
 		}
 	}
+	return new_sentence2;
+}
 
+static void ResetClauseTranslation(Translator *tr)
+{
 	MAKE_MEM_UNDEFINED(&ph_list2, sizeof(ph_list2));
 	memset(&ph_list2[0], 0, sizeof(ph_list2[0]));
 	ph_list2[0].phcode = phonPAUSE_SHORT;
@@ -1568,695 +1588,951 @@ static void TranslateWholeClause(Translator *tr)
 	tr->end_stressed_vowel = 0;
 	tr->prev_dict_flags[0] = 0;
 	tr->prev_dict_flags[1] = 0;
+}
 
-	word_count = 0;
-	word_flags = 0;
-	next_word_flags = 0;
+static void InitClauseScan(ClauseScan *s)
+{
+	s->word_count = 0;
+	s->source_index = 0;
+	s->source_index_word = 0;
+	s->cc = 0;
+	s->prev_out = ' ';
+	s->prev_in_save = 0;
+	s->char_inserted = 0;
+	s->pre_pause_add = 0;
+	s->all_upper_case = FLAG_ALL_UPPER;
+	s->alpha_count = 0;
+	s->finished = false;
+	s->single_quoted = false;
+	s->phoneme_mode = false;
+	s->embedded_count = 0;
+	s->letter_count = 0;
+	s->space_inserted = false;
+	s->syllable_marked = false;
+	s->decimal_sep_count = false;
+	s->word_flags = 0;
+	s->next_word_flags = 0;
 
-	sbuf[0] = 0;
-	sbuf[1] = ' ';
-	sbuf[2] = ' ';
-	ix = 3;
-	prev_in = ' ';
+	s->sbuf[0] = 0;
+	s->sbuf[1] = ' ';
+	s->sbuf[2] = ' ';
+	s->ix = 3;
+	s->prev_in = ' ';
 
-	words[0].start = ix;
-	words[0].flags = 0;
+	s->words[0].start = s->ix;
+	s->words[0].flags = 0;
+	s->words[0].length = CalcWordLength(s->source_index, s->charix_top, s->charix, s->words, 0);
+}
 
-	words[0].length = CalcWordLength(source_index, charix_top, charix, words, 0);
+static void ReadNextChar(Translator *tr, ClauseScan *s)
+{
+	s->prev_out2 = s->prev_out;
+	utf8_in2(&s->prev_out, &s->sbuf[s->ix-1], 1);
 
-	int prev_out2;
-	while (!finished && (ix < (int)sizeof(sbuf) - 1)) {
-		prev_out2 = prev_out;
-		utf8_in2(&prev_out, &sbuf[ix-1], 1);
-
-		if (tr->langopts.tone_numbers && IsDigit09(prev_out) && IsAlpha(prev_out2)) {
-			// tone numbers can be part of a word, consider them as alphabetic
-			prev_out = 'a';
-		}
-
-		if (prev_in_save != 0) {
-			prev_in = prev_in_save;
-			prev_in_save = 0;
-		} else if (source_index > 0)
-			utf8_in2(&prev_in, &source[source_index-1], 1);
-
-		unsigned int prev_source_index = source_index;
-
-		if (char_inserted) {
-			c = char_inserted;
-			char_inserted = 0;
-		} else {
-			source_index += utf8_in(&cc, &source[source_index]);
-			c = cc;
-		}
-
-		if (c == 0) {
-			finished = true;
-			c = ' ';
-			next_in = ' ';
-			next_in_nbytes = 0;
-		}
-		else
-			next_in_nbytes = utf8_in(&next_in, &source[source_index]);
-
-		if (c == CTRL_EMBEDDED) {
-			// start of embedded command in the text
-			int srcix = source_index-1;
-
-			if (prev_in != ' ') {
-				c = ' ';
-				prev_in_save = c;
-				source_index--;
-			} else {
-				embedded_count += EmbeddedCommand(&source_index);
-				prev_in_save = prev_in;
-				// replace the embedded command by spaces
-				memset(&source[srcix], ' ', source_index-srcix);
-				source_index = srcix;
-				continue;
-			}
-		}
-
-		if ((option_sayas2 == SAYAS_KEY) && (c != ' ')) {
-			if ((prev_in == ' ') && (next_in == ' '))
-				option_sayas2 = SAYAS_SINGLE_CHARS; // single character, speak its name
-			c = towlower2(c, tr);
-		}
-
-
-		if (phoneme_mode) {
-			all_upper_case = FLAG_PHONEMES;
-
-			if ((c == ']') && (next_in == ']')) {
-				phoneme_mode = false;
-				source_index++;
-				c = ' ';
-			}
-		} else if ((option_sayas2 & 0xf0) == SAYAS_DIGITS) {
-			if (iswdigit(c)) {
-				count_sayas_digits++;
-				if (count_sayas_digits > (option_sayas2 & 0xf)) {
-					// break after the specified number of digits
-					c = ' ';
-					space_inserted = true;
-					count_sayas_digits = 0;
-				}
-			} else {
-				count_sayas_digits = 0;
-				if (iswdigit(prev_out)) {
-					c = ' ';
-					space_inserted = true;
-				}
-			}
-		} else if ((option_sayas2 & 0x10) == 0) {
-			// speak as words
-
-			if ((c == 0x92) || (c == 0xb4) || (c == 0x2019) || (c == 0x2032))
-				c = '\''; // 'microsoft' quote or sexed closing single quote, or prime - possibly used as apostrophe
-
-			if (((c == 0x2018) || (c == '?')) && IsAlpha(prev_out) && IsAlpha(next_in)) {
-				// ? between two letters may be a smart-quote replaced by ?
-				c = '\'';
-			}
-
-			if (c == CHAR_EMPHASIS) {
-				// this character is a marker that the previous word is the focus of the clause
-				c = ' ';
-				word_flags |= FLAG_FOCUS;
-			}
-
-			if (c == CHAR_COMMA_BREAK) {
-				c = ' ';
-				word_flags |= FLAG_COMMA_AFTER;
-			}
-			// language specific character translations
-			c = TranslateChar(tr, &source[source_index], prev_in, c, next_in, &char_inserted, &word_flags);
-			if (c == 8)
-				continue; // ignore this character
-
-			if ((c == 0xfe0e) || (c == 0xfe0f))
-				continue; // variation selector (text/emoji presentation style), not spoken;
-				          // emoji dictionary keys are stripped of these at compile time to match
-
-			if (char_inserted)
-				next_in = char_inserted;
-
-			// allow certain punctuation within a word (usually only apostrophe)
-			if (!IsAlpha(c) && !IsSpace(c) && (wcschr(tr->punct_within_word, c) == 0)) {
-				if (IsAlpha(prev_out)) {
-					if (tr->langopts.tone_numbers && IsDigit09(c) && !IsDigit09(next_in)) {
-						// allow a tone number as part of the word
-					} else if ((c == 0x200d) && IsEmoji(prev_out) && IsEmoji(next_in)) {
-						// keep U+200D ZERO WIDTH JOINER between two emoji in the word,
-						// so the sequence can match a multi-codepoint emoji dictionary
-						// entry (e.g. woman + ZWJ + microscope = woman scientist)
-					} else if (IsEmojiTag(c) && IsEmoji(prev_out)) {
-						// keep the tag characters of an emoji tag sequence in the
-						// word, so that it can match its dictionary entry (black
-						// flag + the tag letters "gbsct" + cancel tag = flag of
-						// Scotland). The following tag characters get here with a
-						// tag character as prev_out, which is not IsAlpha, so they
-						// are kept without needing a case of their own.
-					} else {
-						c = ' '; // ensure we have an end-of-word terminator
-						space_inserted = true;
-					}
-				}
-			}
-
-			if (iswdigit(prev_out)) {
-				if (!iswdigit(c) && (c != '.') && (c != ',') && (c != ' ')) {
-					c = ' '; // terminate digit string with a space
-					space_inserted = true;
-				}
-			} else { // Prev output is not digit
-				if (prev_in == ',') {
-					// Workaround for several consecutive commas —
-					// replace current character with space
-					if (c == ',')
-						c = ' ';
-				} else {
-					decimal_sep_count = false;
-				}
-			}
-
-			if (c == '[') {
-				if ((next_in == '\002') || ((next_in == '[') && option_phoneme_input)) {
-					//  "[\002" is used internally to start phoneme mode
-					phoneme_mode = true;
-					source_index++;
-					continue;
-				}
-			}
-
-			if (IsAlpha(c)) {
-				bool emoji_join = false;
-				bool emoji_break = false;
-
-				alpha_count++;
-				if ((prev_out == 0x200d) && IsEmoji(c)) {
-					// U+200D ZERO WIDTH JOINER: continue the emoji sequence only if
-					// the current word began with an emoji; a word-initial ZWJ (stray
-					// joiner in the input) must not absorb the following emoji, which
-					// would prevent its dictionary lookup
-					int wc_first;
-					utf8_in(&wc_first, &sbuf[words[word_count].start]);
-					emoji_join = IsEmoji(wc_first);
-				} else if (IsEmoji(c) && IsEmoji(prev_out)) {
-					// Two emoji written next to each other. They only belong to the
-					// same token when they form one of the sequences that the emoji
-					// dictionary has a key for; otherwise each emoji must become its
-					// own word, or the whole run fails its dictionary lookup and is
-					// spelled out codepoint by codepoint.
-					if (IsEmojiModifier(c)) {
-						// skin tone modifier, part of the preceding emoji
-					} else if (IsRegionalIndicator(c) && IsRegionalIndicator(prev_out)) {
-						// A flag is exactly two regional indicators (e.g. 🇰🇿), so
-						// count how many of them the word already holds: an odd
-						// count means this one completes a flag, an even count
-						// means it starts the next one.
-						int n_ri = 0;
-						int ri_pos = ix;
-
-						while (ri_pos > (int)words[word_count].start) {
-							int wc_ri;
-							utf8_in2(&wc_ri, &sbuf[ri_pos-1], 1);
-							if (!IsRegionalIndicator(wc_ri))
-								break;
-							n_ri++;
-							ri_pos -= 4; // a regional indicator is 4 bytes in UTF-8
-						}
-						emoji_break = ((n_ri & 1) == 0);
-					} else
-						emoji_break = true;
-				}
-				// Start a new word where an adjacent letter belongs to a script
-				// that is foreign to the base language (e.g. Latin glued to
-				// Malayalam, as in "BJPയുമായുള്ള"), so each run is translated in
-				// its own language rather than the whole token being spelled out
-				// letter by letter. Comparing foreign-ness to the base language
-				// (rather than raw alphabet identity) keeps the language's own
-				// script joined, including ranges outside the alphabet table such
-				// as Greek Extended.
-				const ALPHABET *alpha_c = AlphabetFromChar(c);
-				const ALPHABET *alpha_prev = AlphabetFromChar(prev_out);
-				bool c_foreign = (alpha_c != NULL) && (alpha_c->offset != tr->letter_bits_offset);
-				bool prev_foreign = (alpha_prev != NULL) && (alpha_prev->offset != tr->letter_bits_offset);
-				if (emoji_join) {
-					// continuation of a ZWJ emoji sequence: not a word boundary
-				} else if (emoji_break || !IsAlpha(prev_out) || ShouldSplitIdeographs(tr, c, prev_out) || (IsEmoji(c) != IsEmoji(prev_out)) || (c_foreign != prev_foreign)) {
-					if (wcschr(tr->punct_within_word, prev_out) == 0)
-						letter_count = 0; // don't reset count for an apostrophy within a word
-
-					if ((prev_out != ' ') && (wcschr(tr->punct_within_word, prev_out) == 0)) {
-						// start of word, insert space if not one there already
-						c = ' ';
-						space_inserted = true;
-
-						if (!IsBracket(prev_out)) // ?? perhaps only set FLAG_NOSPACE for . - /  (hyphenated words, URLs, etc)
-							next_word_flags |= FLAG_NOSPACE;
-					} else {
-						if (iswupper(c))
-							word_flags |= FLAG_FIRST_UPPER;
-
-						if ((prev_out == ' ') && iswdigit(sbuf[ix-2]) && !iswdigit(prev_in)) {
-							// word, following a number, but with a space between
-							// Add an extra space, to distinguish "2 a" from "2a"
-							sbuf[ix++] = ' ';
-							words[word_count].start++;
-						}
-					}
-				}
-
-				if (c != ' ') {
-					letter_count++;
-
-					if (tr->letter_bits_offset > 0) {
-						if (((c < 0x250) && (prev_out >= tr->letter_bits_offset)) ||
-						    ((c >= tr->letter_bits_offset) && (letter_count > 1) && (prev_out < 0x250))) {
-							// Don't mix native and Latin characters in the same word
-							// Break into separate words
-							if (IsAlpha(prev_out)) {
-								c = ' ';
-								space_inserted = true;
-								word_flags |= FLAG_HYPHEN_AFTER;
-								next_word_flags |= FLAG_HYPHEN;
-							}
-						}
-					}
-				}
-
-				if (iswupper(c)) {
-					c = towlower2(c, tr);
-
-					if (tr->langopts.param[LOPT_CAPS_IN_WORD]) {
-						if (syllable_marked == false) {
-							char_inserted = c;
-							c = 0x2c8; // stress marker
-							syllable_marked = true;
-						}
-					} else {
-						if (iswlower(prev_in)) {
-							// lower case followed by upper case, possibly CamelCase
-							if ((prev_out != ' ') && UpperCaseInWord(tr, &sbuf[ix], c) == 0)
-							{ // start a new word
-								c = ' ';
-								space_inserted = true;
-								prev_in_save = c;
-							}
-						} else if ((c != ' ') && iswupper(prev_in) && iswlower(next_in)) {
-							int next2_in;
-							utf8_in(&next2_in, &source[source_index + next_in_nbytes]);
-
-							if ((tr->translator_name == L('n', 'l')) && (letter_count == 2) && (c == 'j') && (prev_in == 'I')) {
-								// Dutch words may capitalise initial IJ, don't split
-							} else if ((prev_out != ' ') && IsAlpha(next2_in)) {
-								// changing from upper to lower case, start new word at the last uppercase, if 3 or more letters
-								c = ' ';
-								space_inserted = true;
-								prev_in_save = c;
-								next_word_flags |= FLAG_NOSPACE;
-							}
-						}
-					}
-				} else {
-					if ((all_upper_case) && (letter_count > 2)) {
-						// Flag as plural only English
-						if (tr->translator_name == L('e', 'n') && (c == 's') && (next_in == ' ')) {
-							c = ' ';
-							all_upper_case |= FLAG_HAS_PLURAL;
-
-							if (sbuf[ix-1] == '\'')
-								sbuf[ix-1] = ' ';
-						} else
-							all_upper_case = 0; // current word contains lower case letters, not "'s"
-					} else
-						all_upper_case = 0;
-				}
-			} else if (c == '-') {
-				if (!IsSpace(prev_in) && IsAlpha(next_in)) {
-					if (prev_out != ' ') {
-						// previous 'word' not yet ended (not alpha or numeric), start new word now.
-						c = ' ';
-						space_inserted = true;
-					} else {
-						// '-' between two letters is a hyphen, treat as a space.
-						// After other punctuation it joins nothing, so the next word keeps its word boundary.
-						if (IsAlpha(prev_in) || iswalnum(prev_in)) {
-							word_flags |= FLAG_HYPHEN;
-							if (word_count > 0)
-								words[word_count-1].flags |= FLAG_HYPHEN_AFTER;
-						}
-						c = ' ';
-					}
-				} else if ((prev_in == ' ') && (next_in == ' ')) {
-					// ' - ' dash between two spaces, treat as pause
-					c = ' ';
-					pre_pause_add = 4;
-				} else if (next_in == '-') {
-					// double hyphen, treat as pause
-					source_index++;
-					c = ' ';
-					pre_pause_add = 4;
-				} else if ((prev_out == ' ') && IsAlpha(prev_out2) && !IsAlpha(prev_in)) {
-					// insert extra space between a word + space + hyphen, to distinguish 'a -2' from 'a-2'
-					sbuf[ix++] = ' ';
-					words[word_count].start++;
-				}
-			} else if (c == '.') {
-				if (prev_out == '.') {
-					// multiple dots, separate by spaces. Note >3 dots has been replaced by elipsis
-					c = ' ';
-					space_inserted = true;
-				} else if ((word_count > 0) && !(words[word_count-1].flags & FLAG_NOSPACE) && IsAlpha(prev_in)) {
-					// dot after a word, with space following, probably an abbreviation
-					words[word_count-1].flags |= FLAG_HAS_DOT;
-
-					if (IsSpace(next_in) || (next_in == '-'))
-						c = ' '; // remove the dot if it's followed by a space or hyphen, so that it's not pronounced
-				}
-			} else if (c == '\'') {
-				if (((prev_in == '.' && next_in == 's') || iswalnum(prev_in)) && IsAlpha(next_in)) {
-					// between two letters, or in an abbreviation (eg. u.s.a.'s). Consider the apostrophe as part of the word
-					single_quoted = false;
-				} else if ((tr->langopts.param[LOPT_APOSTROPHE] & 1) && IsAlpha(next_in))
-					single_quoted = false; // apostrophe at start of word is part of the word
-				else if ((tr->langopts.param[LOPT_APOSTROPHE] & 2) && IsAlpha(prev_in))
-					single_quoted = false; // apostrophe at end of word is part of the word
-				else if ((wcschr(tr->char_plus_apostrophe, prev_in) != 0) && (prev_out2 == ' ')) {
-					// consider single character plus apostrophe as a word
-					single_quoted = false;
-					if (next_in == ' ')
-						source_index++; // skip following space
-				} else {
-					if ((prev_out == 's') && (single_quoted == false)) {
-						// looks like apostrophe after an 's'
-						c = ' ';
-					} else {
-						if (IsSpace(prev_out))
-							single_quoted = true;
-						else
-							single_quoted = false;
-
-						pre_pause_add = 4; // single quote
-						c = ' ';
-					}
-				}
-			} else if (lookupwchar(breaks, c) != 0)
-				c = ' '; // various characters to treat as space
-			else if (iswdigit(c)) {
-				if (tr->langopts.tone_numbers && IsAlpha(prev_out) && !IsDigit(next_in)) {
-				} else if ((prev_out != ' ') && !iswdigit(prev_out)) {
-					if ((prev_out != tr->langopts.decimal_sep) || ((decimal_sep_count == true) && (tr->langopts.decimal_sep == ','))) {
-						c = ' ';
-						space_inserted = true;
-					} else
-						decimal_sep_count = true;
-				} else if ((prev_out == ' ') && IsAlpha(prev_out2) && !IsAlpha(prev_in)) {
-					// insert extra space between a word and a number, to distinguish 'a 2' from 'a2'
-					sbuf[ix++] = ' ';
-					words[word_count].start++;
-				}
-			}
-		}
-
-		if (IsSpace(c)) {
-			if (prev_out == ' ') {
-				word_flags |= FLAG_MULTIPLE_SPACES;
-				continue; // multiple spaces
-			}
-
-			if ((cc == 0x09) || (cc == 0x0a))
-				next_word_flags |= FLAG_MULTIPLE_SPACES; // tab or newline, not a simple space
-
-			if (space_inserted) {
-				// count the number of characters since the start of the word
-				j = 0;
-				k = source_index - 1;
-				while ((k >= source_index_word) && (charix[k] != 0)) {
-					if (charix[k] > 0) // don't count initial bytes of multi-byte character
-						j++;
-					k--;
-				}
-				words[word_count].length = j;
-			}
-
-			source_index_word = source_index;
-
-			// end of 'word'
-			sbuf[ix++] = ' ';
-
-			if ((word_count < N_CLAUSE_WORDS-1) && (ix > words[word_count].start)) {
-				if (embedded_count > 0) {
-					// there are embedded commands before this word
-					embedded_list[embedded_ix-1] |= 0x80; // terminate list of commands for this word
-					words[word_count].flags |= FLAG_EMBEDDED;
-					embedded_count = 0;
-				}
-				if (alpha_count == 0) {
-					all_upper_case &= ~FLAG_ALL_UPPER;
-				}
-				words[word_count].pre_pause = pre_pause;
-				words[word_count].flags |= (all_upper_case | word_flags | word_emphasis);
-
-				if (pre_pause > 0) {
-					// insert an extra space before the word, to prevent influence from previous word across the pause
-					for (j = ix; j > words[word_count].start; j--)
-						sbuf[j] = sbuf[j-1];
-					sbuf[j] = ' ';
-					words[word_count].start++;
-					ix++;
-				}
-
-				word_count++;
-				words[word_count].start = ix;
-				words[word_count].flags = 0;
-
-				words[word_count].length = CalcWordLength(source_index, charix_top, charix, words, word_count);
-
-				word_flags = next_word_flags;
-				next_word_flags = 0;
-				pre_pause = 0;
-				all_upper_case = FLAG_ALL_UPPER;
-				alpha_count = 0;
-				syllable_marked = false;
-			}
-
-			if (space_inserted) {
-				source_index = prev_source_index; // rewind to the previous character
-				char_inserted = 0;
-				space_inserted = false;
-			}
-		} else {
-			if (ix < (int)sizeof(sbuf) - 4)
-				ix += utf8_out(c, &sbuf[ix]);
-		}
-		if (pre_pause_add > pre_pause)
-			pre_pause = pre_pause_add;
-		pre_pause_add = 0;
+	if (tr->langopts.tone_numbers && IsDigit09(s->prev_out) && IsAlpha(s->prev_out2)) {
+		// tone numbers can be part of a word, consider them as alphabetic
+		s->prev_out = 'a';
 	}
 
-	if ((word_count == 0) && (embedded_count > 0)) {
+	if (s->prev_in_save != 0) {
+		s->prev_in = s->prev_in_save;
+		s->prev_in_save = 0;
+	} else if (s->source_index > 0)
+		utf8_in2(&s->prev_in, &source[s->source_index-1], 1);
+
+	s->prev_source_index = s->source_index;
+
+	if (s->char_inserted) {
+		s->c = s->char_inserted;
+		s->char_inserted = 0;
+	} else {
+		s->source_index += utf8_in(&s->cc, &source[s->source_index]);
+		s->c = s->cc;
+	}
+
+	if (s->c == 0) {
+		s->finished = true;
+		s->c = ' ';
+		s->next_in = ' ';
+		s->next_in_nbytes = 0;
+	} else
+		s->next_in_nbytes = utf8_in(&s->next_in, &source[s->source_index]);
+}
+
+// Returns true when an embedded command was consumed, so the caller reads the next character.
+static bool HandleEmbedded(ClauseScan *s)
+{
+	if (s->c != CTRL_EMBEDDED)
+		return false;
+
+	int srcix = s->source_index-1;
+	if (s->prev_in != ' ') {
+		s->c = ' ';
+		s->prev_in_save = s->c;
+		s->source_index--;
+		return false;
+	}
+
+	s->embedded_count += EmbeddedCommand(&s->source_index);
+	s->prev_in_save = s->prev_in;
+	// replace the embedded command by spaces
+	memset(&source[srcix], ' ', s->source_index-srcix);
+	s->source_index = srcix;
+	return true;
+}
+
+static void ApplySayAsKey(Translator *tr, ClauseScan *s)
+{
+	if ((option_sayas2 != SAYAS_KEY) || (s->c == ' '))
+		return;
+
+	if ((s->prev_in == ' ') && (s->next_in == ' '))
+		option_sayas2 = SAYAS_SINGLE_CHARS; // single character, speak its name
+	s->c = towlower2(s->c, tr);
+}
+
+static void ScanPhonemeMode(ClauseScan *s)
+{
+	s->all_upper_case = FLAG_PHONEMES;
+
+	if ((s->c == ']') && (s->next_in == ']')) {
+		s->phoneme_mode = false;
+		s->source_index++;
+		s->c = ' ';
+	}
+}
+
+static void ScanSayAsDigits(ClauseScan *s)
+{
+	if (iswdigit(s->c)) {
+		count_sayas_digits++;
+		if (count_sayas_digits > (option_sayas2 & 0xf)) {
+			// break after the specified number of digits
+			s->c = ' ';
+			s->space_inserted = true;
+			count_sayas_digits = 0;
+		}
+	} else {
+		count_sayas_digits = 0;
+		if (iswdigit(s->prev_out)) {
+			s->c = ' ';
+			s->space_inserted = true;
+		}
+	}
+}
+
+static void NormalizeSpecialChars(ClauseScan *s)
+{
+	if ((s->c == 0x92) || (s->c == 0xb4) || (s->c == 0x2019) || (s->c == 0x2032))
+		s->c = '\''; // 'microsoft' quote or sexed closing single quote, or prime - possibly used as apostrophe
+
+	if (((s->c == 0x2018) || (s->c == '?')) && IsAlpha(s->prev_out) && IsAlpha(s->next_in)) {
+		// ? between two letters may be a smart-quote replaced by ?
+		s->c = '\'';
+	}
+
+	if (s->c == CHAR_EMPHASIS) {
+		// this character is a marker that the previous word is the focus of the clause
+		s->c = ' ';
+		s->word_flags |= FLAG_FOCUS;
+	}
+
+	if (s->c == CHAR_COMMA_BREAK) {
+		s->c = ' ';
+		s->word_flags |= FLAG_COMMA_AFTER;
+	}
+}
+
+// A tone number, an emoji joiner or an emoji tag stays inside the word.
+static bool StaysInWord(const Translator *tr, const ClauseScan *s)
+{
+	if (tr->langopts.tone_numbers && IsDigit09(s->c) && !IsDigit09(s->next_in))
+		return true;
+	if ((s->c == 0x200d) && IsEmoji(s->prev_out) && IsEmoji(s->next_in))
+		return true; // lets a ZWJ sequence match a multi-codepoint emoji dictionary entry
+	return IsEmojiTag(s->c) && IsEmoji(s->prev_out); // tag characters of an emoji tag sequence
+}
+
+// allow certain punctuation within a word (usually only apostrophe)
+static void EndWordAtPunctuation(const Translator *tr, ClauseScan *s)
+{
+	if (IsAlpha(s->c) || IsSpace(s->c) || (wcschr(tr->punct_within_word, s->c) != 0))
+		return;
+	if (!IsAlpha(s->prev_out) || StaysInWord(tr, s))
+		return;
+
+	s->c = ' '; // ensure we have an end-of-word terminator
+	s->space_inserted = true;
+}
+
+static void TerminateDigitString(ClauseScan *s)
+{
+	if (iswdigit(s->prev_out)) {
+		if (!iswdigit(s->c) && (s->c != '.') && (s->c != ',') && (s->c != ' ')) {
+			s->c = ' '; // terminate digit string with a space
+			s->space_inserted = true;
+		}
+	} else if (s->prev_in == ',') {
+		// Workaround for several consecutive commas: replace current character with space
+		if (s->c == ',')
+			s->c = ' ';
+	} else
+		s->decimal_sep_count = false;
+}
+
+static bool StartPhonemeMode(ClauseScan *s)
+{
+	if (s->c != '[')
+		return false;
+	if ((s->next_in != '\002') && !((s->next_in == '[') && option_phoneme_input))
+		return false;
+
+	//  "[\002" is used internally to start phoneme mode
+	s->phoneme_mode = true;
+	s->source_index++;
+	return true;
+}
+
+static int CountRegionalIndicators(const ClauseScan *s)
+{
+	int n_ri = 0;
+	int ri_pos = s->ix;
+
+	while (ri_pos > (int)s->words[s->word_count].start) {
+		int wc_ri;
+		utf8_in2(&wc_ri, &s->sbuf[ri_pos-1], 1);
+		if (!IsRegionalIndicator(wc_ri))
+			break;
+		n_ri++;
+		ri_pos -= 4; // a regional indicator is 4 bytes in UTF-8
+	}
+	return n_ri;
+}
+
+// Adjacent emoji split into separate words unless one is a skin tone modifier or completes a flag.
+// Without the split the whole run fails its dictionary lookup and is spelled out codepoint by codepoint.
+static bool EmojiNeedsSplit(const ClauseScan *s)
+{
+	if (IsEmojiModifier(s->c))
+		return false; // skin tone modifier, part of the preceding emoji
+	if (IsRegionalIndicator(s->c) && IsRegionalIndicator(s->prev_out))
+		return (CountRegionalIndicators(s) & 1) == 0; // a flag is exactly two regional indicators
+	return true;
+}
+
+static EmojiSplit ClassifyEmoji(const ClauseScan *s)
+{
+	EmojiSplit e = { false, false };
+
+	if ((s->prev_out == 0x200d) && IsEmoji(s->c)) {
+		// continue the emoji sequence only if the word began with an emoji;
+		// a stray word-initial ZWJ must not absorb the following emoji
+		int wc_first;
+		utf8_in(&wc_first, &s->sbuf[s->words[s->word_count].start]);
+		e.join = IsEmoji(wc_first);
+	} else if (IsEmoji(s->c) && IsEmoji(s->prev_out))
+		e.split = EmojiNeedsSplit(s);
+	return e;
+}
+
+// A letter from a script foreign to the base language starts its own word.
+// Foreign-ness compares the alphabet offset to letter_bits_offset, not alphabet identity,
+// so the language's own ranges outside the alphabet table (Greek Extended) stay joined.
+static bool StartsNewWord(Translator *tr, const ClauseScan *s, bool emoji_split)
+{
+	const ALPHABET *alpha_c = AlphabetFromChar(s->c);
+	const ALPHABET *alpha_prev = AlphabetFromChar(s->prev_out);
+	bool c_foreign = (alpha_c != NULL) && (alpha_c->offset != tr->letter_bits_offset);
+	bool prev_foreign = (alpha_prev != NULL) && (alpha_prev->offset != tr->letter_bits_offset);
+
+	return emoji_split || !IsAlpha(s->prev_out) || ShouldSplitIdeographs(tr, s->c, s->prev_out) ||
+	       (IsEmoji(s->c) != IsEmoji(s->prev_out)) || (c_foreign != prev_foreign);
+}
+
+static void StartLetterWord(const Translator *tr, ClauseScan *s)
+{
+	if (wcschr(tr->punct_within_word, s->prev_out) == 0)
+		s->letter_count = 0; // don't reset count for an apostrophe within a word
+
+	if ((s->prev_out != ' ') && (wcschr(tr->punct_within_word, s->prev_out) == 0)) {
+		// start of word, insert space if not one there already
+		s->c = ' ';
+		s->space_inserted = true;
+
+		if (!IsBracket(s->prev_out)) // ?? perhaps only set FLAG_NOSPACE for . - /  (hyphenated words, URLs, etc)
+			s->next_word_flags |= FLAG_NOSPACE;
+		return;
+	}
+
+	if (iswupper(s->c))
+		s->word_flags |= FLAG_FIRST_UPPER;
+
+	if ((s->prev_out == ' ') && iswdigit(s->sbuf[s->ix-2]) && !iswdigit(s->prev_in)) {
+		// word, following a number, but with a space between
+		// Add an extra space, to distinguish "2 a" from "2a"
+		s->sbuf[s->ix++] = ' ';
+		s->words[s->word_count].start++;
+	}
+}
+
+// Don't mix native and Latin characters in the same word.
+static void SplitMixedScripts(const Translator *tr, ClauseScan *s)
+{
+	if (s->c == ' ')
+		return;
+
+	s->letter_count++;
+	if (tr->letter_bits_offset <= 0)
+		return;
+
+	bool latin_after_native = (s->c < 0x250) && (s->prev_out >= tr->letter_bits_offset);
+	bool native_after_latin = (s->c >= tr->letter_bits_offset) && (s->letter_count > 1) && (s->prev_out < 0x250);
+	if ((latin_after_native || native_after_latin) && IsAlpha(s->prev_out)) {
+		s->c = ' ';
+		s->space_inserted = true;
+		s->word_flags |= FLAG_HYPHEN_AFTER;
+		s->next_word_flags |= FLAG_HYPHEN;
+	}
+}
+
+static void MarkCapsSyllable(ClauseScan *s)
+{
+	if (s->syllable_marked == false) {
+		s->char_inserted = s->c;
+		s->c = 0x2c8; // stress marker
+		s->syllable_marked = true;
+	}
+}
+
+static void SplitUpperToLower(const Translator *tr, ClauseScan *s)
+{
+	int next2_in;
+	utf8_in(&next2_in, &source[s->source_index + s->next_in_nbytes]);
+
+	if ((tr->translator_name == L('n', 'l')) && (s->letter_count == 2) && (s->c == 'j') && (s->prev_in == 'I'))
+		return; // Dutch words may capitalise initial IJ, don't split
+
+	if ((s->prev_out != ' ') && IsAlpha(next2_in)) {
+		// changing from upper to lower case, start new word at the last uppercase, if 3 or more letters
+		s->c = ' ';
+		s->space_inserted = true;
+		s->prev_in_save = s->c;
+		s->next_word_flags |= FLAG_NOSPACE;
+	}
+}
+
+static void SplitAtCaseChange(Translator *tr, ClauseScan *s)
+{
+	if (iswlower(s->prev_in)) {
+		// lower case followed by upper case, possibly CamelCase
+		if ((s->prev_out != ' ') && UpperCaseInWord(tr, &s->sbuf[s->ix], s->c) == 0) {
+			// start a new word
+			s->c = ' ';
+			s->space_inserted = true;
+			s->prev_in_save = s->c;
+		}
+	} else if ((s->c != ' ') && iswupper(s->prev_in) && iswlower(s->next_in))
+		SplitUpperToLower(tr, s);
+}
+
+static void TrackLowerCase(const Translator *tr, ClauseScan *s)
+{
+	if (!s->all_upper_case || (s->letter_count <= 2)) {
+		s->all_upper_case = 0;
+		return;
+	}
+
+	// Flag as plural only English
+	if (tr->translator_name == L('e', 'n') && (s->c == 's') && (s->next_in == ' ')) {
+		s->c = ' ';
+		s->all_upper_case |= FLAG_HAS_PLURAL;
+
+		if (s->sbuf[s->ix-1] == '\'')
+			s->sbuf[s->ix-1] = ' ';
+	} else
+		s->all_upper_case = 0; // current word contains lower case letters, not "'s"
+}
+
+static void TrackCase(Translator *tr, ClauseScan *s)
+{
+	if (!iswupper(s->c)) {
+		TrackLowerCase(tr, s);
+		return;
+	}
+
+	s->c = towlower2(s->c, tr);
+	if (tr->langopts.param[LOPT_CAPS_IN_WORD])
+		MarkCapsSyllable(s);
+	else
+		SplitAtCaseChange(tr, s);
+}
+
+static void ScanLetter(Translator *tr, ClauseScan *s)
+{
+	s->alpha_count++;
+
+	EmojiSplit emoji = ClassifyEmoji(s);
+	if (!emoji.join && StartsNewWord(tr, s, emoji.split))
+		StartLetterWord(tr, s);
+
+	SplitMixedScripts(tr, s);
+	TrackCase(tr, s);
+}
+
+static void HyphenBetweenWords(ClauseScan *s)
+{
+	if (s->prev_out != ' ') {
+		// previous 'word' not yet ended (not alpha or numeric), start new word now.
+		s->c = ' ';
+		s->space_inserted = true;
+		return;
+	}
+
+	// A hyphen between words is treated as a space.
+	// After other punctuation it joins nothing, so the next word keeps its word boundary.
+	if (IsAlpha(s->prev_in) || iswalnum(s->prev_in)) {
+		s->word_flags |= FLAG_HYPHEN;
+		if (s->word_count > 0)
+			s->words[s->word_count-1].flags |= FLAG_HYPHEN_AFTER;
+	}
+	s->c = ' ';
+}
+
+static void ScanHyphen(ClauseScan *s)
+{
+	if (!IsSpace(s->prev_in) && IsAlpha(s->next_in))
+		HyphenBetweenWords(s);
+	else if ((s->prev_in == ' ') && (s->next_in == ' ')) {
+		// ' - ' dash between two spaces, treat as pause
+		s->c = ' ';
+		s->pre_pause_add = 4;
+	} else if (s->next_in == '-') {
+		// double hyphen, treat as pause
+		s->source_index++;
+		s->c = ' ';
+		s->pre_pause_add = 4;
+	} else if ((s->prev_out == ' ') && IsAlpha(s->prev_out2) && !IsAlpha(s->prev_in)) {
+		// insert extra space between a word + space + hyphen, to distinguish 'a -2' from 'a-2'
+		s->sbuf[s->ix++] = ' ';
+		s->words[s->word_count].start++;
+	}
+}
+
+static void ScanDot(ClauseScan *s)
+{
+	if (s->prev_out == '.') {
+		// multiple dots, separate by spaces. Note >3 dots has been replaced by ellipsis
+		s->c = ' ';
+		s->space_inserted = true;
+	} else if ((s->word_count > 0) && !(s->words[s->word_count-1].flags & FLAG_NOSPACE) && IsAlpha(s->prev_in)) {
+		// dot after a word, with space following, probably an abbreviation
+		s->words[s->word_count-1].flags |= FLAG_HAS_DOT;
+
+		if (IsSpace(s->next_in) || (s->next_in == '-'))
+			s->c = ' '; // remove the dot if it's followed by a space or hyphen, so that it's not pronounced
+	}
+}
+
+static void ApostropheAsQuote(ClauseScan *s)
+{
+	if ((s->prev_out == 's') && (s->single_quoted == false)) {
+		// looks like apostrophe after an 's'
+		s->c = ' ';
+		return;
+	}
+
+	s->single_quoted = IsSpace(s->prev_out);
+	s->pre_pause_add = 4; // single quote
+	s->c = ' ';
+}
+
+static void ScanApostrophe(const Translator *tr, ClauseScan *s)
+{
+	if (((s->prev_in == '.' && s->next_in == 's') || iswalnum(s->prev_in)) && IsAlpha(s->next_in)) {
+		// between two letters, or in an abbreviation (eg. u.s.a.'s). Consider the apostrophe as part of the word
+		s->single_quoted = false;
+	} else if ((tr->langopts.param[LOPT_APOSTROPHE] & 1) && IsAlpha(s->next_in))
+		s->single_quoted = false; // apostrophe at start of word is part of the word
+	else if ((tr->langopts.param[LOPT_APOSTROPHE] & 2) && IsAlpha(s->prev_in))
+		s->single_quoted = false; // apostrophe at end of word is part of the word
+	else if ((wcschr(tr->char_plus_apostrophe, s->prev_in) != 0) && (s->prev_out2 == ' ')) {
+		// consider single character plus apostrophe as a word
+		s->single_quoted = false;
+		if (s->next_in == ' ')
+			s->source_index++; // skip following space
+	} else
+		ApostropheAsQuote(s);
+}
+
+static void ScanDigit(const Translator *tr, ClauseScan *s)
+{
+	if (tr->langopts.tone_numbers && IsAlpha(s->prev_out) && !IsDigit(s->next_in))
+		return;
+
+	if ((s->prev_out != ' ') && !iswdigit(s->prev_out)) {
+		if ((s->prev_out != tr->langopts.decimal_sep) || ((s->decimal_sep_count == true) && (tr->langopts.decimal_sep == ','))) {
+			s->c = ' ';
+			s->space_inserted = true;
+		} else
+			s->decimal_sep_count = true;
+	} else if ((s->prev_out == ' ') && IsAlpha(s->prev_out2) && !IsAlpha(s->prev_in)) {
+		// insert extra space between a word and a number, to distinguish 'a 2' from 'a2'
+		s->sbuf[s->ix++] = ' ';
+		s->words[s->word_count].start++;
+	}
+}
+
+static void ScanByCharClass(Translator *tr, ClauseScan *s)
+{
+	if (IsAlpha(s->c))
+		ScanLetter(tr, s);
+	else if (s->c == '-')
+		ScanHyphen(s);
+	else if (s->c == '.')
+		ScanDot(s);
+	else if (s->c == '\'')
+		ScanApostrophe(tr, s);
+	else if (lookupwchar(breaks, s->c) != 0)
+		s->c = ' '; // various characters to treat as space
+	else if (iswdigit(s->c))
+		ScanDigit(tr, s);
+}
+
+// Returns true when the character is dropped or starts phoneme mode, so the caller reads the next one.
+static bool ScanWordChar(Translator *tr, ClauseScan *s)
+{
+	NormalizeSpecialChars(s);
+
+	// language specific character translations
+	s->c = TranslateChar(tr, &source[s->source_index], s->prev_in, s->c, s->next_in, &s->char_inserted, &s->word_flags);
+	if (s->c == 8)
+		return true; // ignore this character
+
+	if ((s->c == 0xfe0e) || (s->c == 0xfe0f))
+		return true; // variation selector (text/emoji presentation style), not spoken;
+		             // emoji dictionary keys are stripped of these at compile time to match
+
+	if (s->char_inserted)
+		s->next_in = s->char_inserted;
+
+	EndWordAtPunctuation(tr, s);
+	TerminateDigitString(s);
+	if (StartPhonemeMode(s))
+		return true;
+
+	ScanByCharClass(tr, s);
+	return false;
+}
+
+// Returns true when the character is dropped or starts phoneme mode, so the caller reads the next one.
+static bool ScanChar(Translator *tr, ClauseScan *s)
+{
+	if (s->phoneme_mode)
+		ScanPhonemeMode(s);
+	else if ((option_sayas2 & 0xf0) == SAYAS_DIGITS)
+		ScanSayAsDigits(s);
+	else if ((option_sayas2 & 0x10) == 0) // speak as words
+		return ScanWordChar(tr, s);
+	return false;
+}
+
+static int CountWordChars(const ClauseScan *s)
+{
+	int j = 0;
+	int k = s->source_index - 1;
+
+	while ((k >= s->source_index_word) && (s->charix[k] != 0)) {
+		if (s->charix[k] > 0) // don't count initial bytes of multi-byte character
+			j++;
+		k--;
+	}
+	return j;
+}
+
+static void CommitWord(ClauseScan *s)
+{
+	WORD_TAB *w = &s->words[s->word_count];
+
+	if (s->embedded_count > 0) {
+		// there are embedded commands before this word
+		embedded_list[embedded_ix-1] |= 0x80; // terminate list of commands for this word
+		w->flags |= FLAG_EMBEDDED;
+		s->embedded_count = 0;
+	}
+	if (s->alpha_count == 0)
+		s->all_upper_case &= ~FLAG_ALL_UPPER;
+	w->pre_pause = pre_pause;
+	w->flags |= (s->all_upper_case | s->word_flags | word_emphasis);
+
+	if (pre_pause > 0) {
+		// insert an extra space before the word, to prevent influence from previous word across the pause
+		int j;
+		for (j = s->ix; j > w->start; j--)
+			s->sbuf[j] = s->sbuf[j-1];
+		s->sbuf[j] = ' ';
+		w->start++;
+		s->ix++;
+	}
+
+	s->word_count++;
+	s->words[s->word_count].start = s->ix;
+	s->words[s->word_count].flags = 0;
+	s->words[s->word_count].length = CalcWordLength(s->source_index, s->charix_top, s->charix, s->words, s->word_count);
+
+	s->word_flags = s->next_word_flags;
+	s->next_word_flags = 0;
+	pre_pause = 0;
+	s->all_upper_case = FLAG_ALL_UPPER;
+	s->alpha_count = 0;
+	s->syllable_marked = false;
+}
+
+// Returns true for a repeated space, so the caller reads the next character.
+static bool EndWord(ClauseScan *s)
+{
+	if (s->prev_out == ' ') {
+		s->word_flags |= FLAG_MULTIPLE_SPACES;
+		return true; // multiple spaces
+	}
+
+	if ((s->cc == 0x09) || (s->cc == 0x0a))
+		s->next_word_flags |= FLAG_MULTIPLE_SPACES; // tab or newline, not a simple space
+
+	if (s->space_inserted)
+		s->words[s->word_count].length = CountWordChars(s);
+
+	s->source_index_word = s->source_index;
+
+	// end of 'word'
+	s->sbuf[s->ix++] = ' ';
+
+	if ((s->word_count < N_CLAUSE_WORDS-1) && (s->ix > s->words[s->word_count].start))
+		CommitWord(s);
+
+	if (s->space_inserted) {
+		s->source_index = s->prev_source_index; // rewind to the previous character
+		s->char_inserted = 0;
+		s->space_inserted = false;
+	}
+	return false;
+}
+
+static void AppendChar(ClauseScan *s)
+{
+	if (s->ix < (int)sizeof(s->sbuf) - 4)
+		s->ix += utf8_out(s->c, &s->sbuf[s->ix]);
+}
+
+static void ScanClauseText(Translator *tr, ClauseScan *s)
+{
+	while (!s->finished && (s->ix < (int)sizeof(s->sbuf) - 1)) {
+		ReadNextChar(tr, s);
+
+		if (HandleEmbedded(s))
+			continue;
+		ApplySayAsKey(tr, s);
+		if (ScanChar(tr, s))
+			continue;
+
+		if (IsSpace(s->c)) {
+			if (EndWord(s))
+				continue;
+		} else
+			AppendChar(s);
+
+		if (s->pre_pause_add > pre_pause)
+			pre_pause = s->pre_pause_add;
+		s->pre_pause_add = 0;
+	}
+}
+
+static void MarkLastWord(ClauseScan *s, int terminator)
+{
+	int ix = s->word_count-1;
+	while ((ix > 0) && (IsBracket(s->sbuf[s->words[ix].start])))
+		ix--; // the last word is a bracket, mark the previous word as last
+	s->words[ix].flags |= FLAG_LAST_WORD;
+
+	// FLAG_NOSPACE check to avoid recognizing  .mr  -mr
+	if ((terminator & CLAUSE_DOT_AFTER_LAST_WORD) && !(s->words[s->word_count-1].flags & FLAG_NOSPACE))
+		s->words[s->word_count-1].flags |= FLAG_HAS_DOT;
+}
+
+static void FinishScan(Translator *tr, ClauseScan *s, int terminator)
+{
+	if ((s->word_count == 0) && (s->embedded_count > 0)) {
 		// add a null 'word' to carry the embedded command flag
 		embedded_list[embedded_ix-1] |= 0x80;
-		words[word_count].flags |= FLAG_EMBEDDED;
-		word_count = 1;
+		s->words[s->word_count].flags |= FLAG_EMBEDDED;
+		s->word_count = 1;
 	}
 
-	tr->clause_end = &sbuf[ix-1];
-	sbuf[ix] = 0;
-	words[0].pre_pause = 0; // don't add extra pause at beginning of clause
-	words[word_count].pre_pause = 8;
-	if (word_count > 0) {
-		ix = word_count-1;
-		while ((ix > 0) && (IsBracket(sbuf[words[ix].start])))
-			ix--; // the last word is a bracket, mark the previous word as last
-		words[ix].flags |= FLAG_LAST_WORD;
-
-		// FLAG_NOSPACE check to avoid recognizing  .mr  -mr
-		if ((terminator & CLAUSE_DOT_AFTER_LAST_WORD) && !(words[word_count-1].flags & FLAG_NOSPACE))
-			words[word_count-1].flags |= FLAG_HAS_DOT;
-	}
-	words[0].flags |= FLAG_FIRST_WORD;
+	tr->clause_end = &s->sbuf[s->ix-1];
+	s->sbuf[s->ix] = 0;
+	s->words[0].pre_pause = 0; // don't add extra pause at beginning of clause
+	s->words[s->word_count].pre_pause = 8;
+	if (s->word_count > 0)
+		MarkLastWord(s, terminator);
+	s->words[0].flags |= FLAG_FIRST_WORD;
 
 	if (tr->langopts.numbers2 & NUM2_CURRENCY_AFTER)
-		MoveCurrencyAfterNumber(tr, sbuf, words, word_count);
+		MoveCurrencyAfterNumber(tr, s->sbuf, s->words, s->word_count);
+}
 
+// Languages with 100000 numbers.  Remove thousands separators so that we can insert them again later.
+// Each separator also consumes a following "word", so the word index advances.
+static void JoinThousands(const Translator *tr, int *ix, char *word)
+{
+	char number_buf[150];
+	char *pn = number_buf;
+	char *pw = word;
+
+	while (pn < &number_buf[sizeof(number_buf)-20]) {
+		if (iswdigit(*pw))
+			*pn++ = *pw++;
+		else if ((*pw == tr->langopts.thousands_sep) && (pw[1] == ' ')
+		           && iswdigit(pw[2]) && (pw[3] != ' ') && (pw[4] != ' ')) { // don't allow only 1 or 2 digits in the final part
+			pw += 2;
+			(*ix)++; // skip "word"
+		} else {
+			int nx = pw - word;
+			memset(word, ' ', nx);
+			nx = pn - number_buf;
+			memcpy(word, number_buf, nx);
+			break;
+		}
+	}
+}
+
+static char *AddNumberGroupBreak(const Translator *tr, const ClauseScan *s, int ix, NumberParts *np, char *pn, int nw, int nx)
+{
+	memcpy(&np->wtab[nw], &s->words[ix], sizeof(WORD_TAB)); // copy the 'words' entry for each word of numbers
+
+	if (tr->langopts.thousands_sep != ' ')
+		*pn++ = tr->langopts.thousands_sep;
+	*pn++ = ' ';
+
+	if ((s->words[ix].flags & FLAG_INDIVIDUAL_DIGITS) == 0) {
+		if (tr->langopts.break_numbers & (1 << (nx-1))) {
+			// the next group only has 1 digits, make it three
+			*pn++ = '0';
+			*pn++ = '0';
+		}
+		if (tr->langopts.break_numbers & (1 << (nx-2))) {
+			// the next group only has 2 digits (eg. Indian languages), make it three
+			*pn++ = '0';
+		}
+	}
+	return pn;
+}
+
+// Word is entirely digits: insert commas and break into 3 digit "words".
+static void BuildNumberParts(const Translator *tr, ClauseScan *s, int ix, char *word, int n_digits, NumberParts *np)
+{
+	int nw = 0;
+	char *pw = word;
+	char *pn = &np->buf[3];
+	int nx = n_digits;
+
+	np->buf[0] = ' ';
+	np->buf[1] = ' ';
+	np->buf[2] = ' ';
+
+	if ((n_digits > tr->langopts.max_digits) || (word[0] == '0'))
+		s->words[ix].flags |= FLAG_INDIVIDUAL_DIGITS;
+
+	while (pn < &np->buf[sizeof(np->buf)-20] && nw < N_CLAUSE_WORDS-2) {
+		int c = *pw++;
+		if (!IsDigit09(c) && (c != tr->langopts.decimal_sep))
+			break;
+
+		*pn++ = c;
+		nx--;
+		if ((nx > 0) && (tr->langopts.break_numbers & (1U << nx))) {
+			pn = AddNumberGroupBreak(tr, s, ix, np, pn, nw, nx);
+			nw++;
+		}
+	}
+	pw--;
+	memcpy(&np->wtab[nw], &s->words[ix], sizeof(WORD_TAB)*2); // the original number word, and the word after it
+	np->wtab_count = nw + 2;
+
+	for (int j = 1; j <= nw; j++)
+		np->wtab[j].flags &= ~(FLAG_MULTIPLE_SPACES | FLAG_EMBEDDED); // don't use these flags for subsequent parts when splitting a number
+
+	// include the next few characters, in case there are an ordinal indicator or other suffix
+	strncpy(pn, pw, 16);
+	pn[16] = 0;
+	np->end = pn;
+}
+
+static int TranslateNumberParts(Translator *tr, ClauseScan *s, int ix, NumberParts *np)
+{
+	int dict_flags = 0;
+	int nw = 0;
+
+	for (char *pw = &np->buf[3]; pw < np->end && nw < N_CLAUSE_WORDS;) {
+		// keep wflags for each part, for FLAG_HYPHEN_AFTER
+		dict_flags = TranslateWord2(tr, pw, &np->wtab[nw], np->wtab_count - nw, s->words[ix].pre_pause);
+		nw++;
+		while (pw < np->end && *pw++ != ' ')
+			;
+		s->words[ix].pre_pause = 0;
+	}
+	return dict_flags;
+}
+
+static int TranslateNumberWord(Translator *tr, ClauseScan *s, int ix, char *word, int n_digits)
+{
+	NumberParts np;
+
+	BuildNumberParts(tr, s, ix, word, n_digits, &np);
+	return TranslateNumberParts(tr, s, ix, &np);
+}
+
+// redo the word, speaking single letters
+static void SpellWord(Translator *tr, ClauseScan *s, int ix, char *word)
+{
+	char number_buf[150];
+	int c_temp;
+
+	for (char *pw = word; *pw != ' ';) {
+		memset(number_buf, 0, sizeof(number_buf));
+		memset(number_buf+1, ' ', 9);
+		int nx = utf8_in(&c_temp, pw);
+		memcpy(&number_buf[3], pw, nx);
+		TranslateWord2(tr, &number_buf[3], &s->words[ix], s->word_count - ix, 0);
+		pw += nx;
+	}
+}
+
+static int TranslateSingleWord(Translator *tr, ClauseScan *s, int ix, char *word, int terminator, int *clause_pause, int *tone)
+{
+	pre_pause = 0;
+
+	int dict_flags = TranslateWord2(tr, word, &s->words[ix], s->word_count - ix, s->words[ix].pre_pause);
+
+	if (pre_pause > s->words[ix+1].pre_pause) {
+		s->words[ix+1].pre_pause = pre_pause;
+		pre_pause = 0;
+	}
+
+	if (dict_flags & FLAG_SPELLWORD)
+		SpellWord(tr, s, ix, word);
+
+	if ((dict_flags & (FLAG_ALLOW_DOT | FLAG_NEEDS_DOT)) && (ix == s->word_count - 1 - dictionary_skipwords) && (terminator & CLAUSE_DOT_AFTER_LAST_WORD)) {
+		// probably an abbreviation such as Mr. or B. rather than end of sentence
+		*clause_pause = 10;
+		*tone = 4;
+	}
+	return dict_flags;
+}
+
+// dictionary indicates skip next word(s)
+static void SkipFollowingWords(ClauseScan *s, int ix)
+{
+	while (dictionary_skipwords > 0) {
+		// Mark only words that exist in this clause. Cancelling the whole
+		// skip when it runs past the end also un-skips the words that do
+		// exist, so Arabic "د.ج" was read with an extra "jim".
+		if (ix + dictionary_skipwords < s->word_count)
+			s->words[ix+dictionary_skipwords].flags |= FLAG_DELETE_WORD;
+		dictionary_skipwords--;
+	}
+}
+
+// Counts the word and returns true while it lies before the requested start position.
+static bool IsSkippedWord(void)
+{
+	count_words++;
+	if (skip_words > 0) {
+		skip_words--;
+		if (skip_words == 0)
+			skipping_text = false;
+	}
+	return skipping_text;
+}
+
+// A number word can absorb the words after it, so this also advances ix.
+static void TranslateClauseWord(Translator *tr, ClauseScan *s, int *ix, int terminator, int *clause_pause, int *tone)
+{
+	current_alphabet = NULL;
+
+	// digits should have been converted to Latin alphabet ('0' to '9')
+	char *word = &s->sbuf[s->words[*ix].start];
+
+	if (iswdigit(word[0]) && (tr->langopts.break_numbers != BREAK_THOUSANDS))
+		JoinThousands(tr, ix, word);
+
+	int n_digits;
+	for (n_digits = 0; iswdigit(word[n_digits]); n_digits++) // count consecutive digits
+		;
+
+	int dict_flags;
+	if (n_digits > 4 && n_digits <= 32)
+		dict_flags = TranslateNumberWord(tr, s, *ix, word, n_digits);
+	else
+		dict_flags = TranslateSingleWord(tr, s, *ix, word, terminator, clause_pause, tone);
+
+	if (dict_flags & FLAG_SKIPWORDS)
+		SkipFollowingWords(s, *ix);
+	(*ix)++;
+}
+
+static void TranslateClauseWords(Translator *tr, ClauseScan *s, int terminator, int *clause_pause, int *tone)
+{
 	// Each TranslateWord2 may require up to 7 phonemes
 	// and after this loop we require 2 phonemes
-	// a number word can absorb the words after it, so the body also advances ix
-	ix = 0;
-	while ((ix < word_count) && (n_ph_list2 < N_PH_LIST2-7-2)) {
-		int nx;
-		int c_temp;
-		char *pn;
-		char *pw;
-		char number_buf[150];
-		WORD_TAB num_wtab[N_CLAUSE_WORDS]; // copy of 'words', when splitting numbers into parts
-
-		// start speaking at a specified word position in the text?
-		count_words++;
-		if (skip_words > 0) {
-			skip_words--;
-			if (skip_words == 0)
-				skipping_text = false;
-		}
-		if (skipping_text) {
+	int ix = 0;
+	while ((ix < s->word_count) && (n_ph_list2 < N_PH_LIST2-7-2)) {
+		if (IsSkippedWord()) {
 			ix++;
 			continue;
 		}
-
-		current_alphabet = NULL;
-
-		// digits should have been converted to Latin alphabet ('0' to '9')
-		word = pw = &sbuf[words[ix].start];
-
-		if (iswdigit(word[0]) && (tr->langopts.break_numbers != BREAK_THOUSANDS)) {
-			// Languages with 100000 numbers.  Remove thousands separators so that we can insert them again later
-			pn = number_buf;
-			while (pn < &number_buf[sizeof(number_buf)-20]) {
-				if (iswdigit(*pw))
-					*pn++ = *pw++;
-				else if ((*pw == tr->langopts.thousands_sep) && (pw[1] == ' ')
-				           && iswdigit(pw[2]) && (pw[3] != ' ') && (pw[4] != ' ')) { // don't allow only 1 or 2 digits in the final part
-					pw += 2;
-					ix++; // skip "word"
-				} else {
-					nx = pw - word;
-					memset(word, ' ', nx);
-					nx = pn - number_buf;
-					memcpy(word, number_buf, nx);
-					break;
-				}
-			}
-			pw = word;
-		}
-
-		for (n_digits = 0; iswdigit(word[n_digits]); n_digits++) // count consecutive digits
-			;
-
-		if (n_digits > 4 && n_digits <= 32) {
-			// word is entirely digits, insert commas and break into 3 digit "words"
-			int nw = 0;
-			int num_wtab_count;
-
-			number_buf[0] = ' ';
-			number_buf[1] = ' ';
-			number_buf[2] = ' ';
-			pn = &number_buf[3];
-			nx = n_digits;
-
-			if ((n_digits > tr->langopts.max_digits) || (word[0] == '0'))
-				words[ix].flags |= FLAG_INDIVIDUAL_DIGITS;
-
-			while (pn < &number_buf[sizeof(number_buf)-20] && nw < N_CLAUSE_WORDS-2) {
-				if (!IsDigit09(c = *pw++) && (c != tr->langopts.decimal_sep))
-					break;
-
-				*pn++ = c;
-				nx--;
-				if ((nx > 0) && (tr->langopts.break_numbers & (1U << nx))) {
-					memcpy(&num_wtab[nw++], &words[ix], sizeof(WORD_TAB)); // copy the 'words' entry for each word of numbers
-
-					if (tr->langopts.thousands_sep != ' ')
-						*pn++ = tr->langopts.thousands_sep;
-					*pn++ = ' ';
-
-					if ((words[ix].flags & FLAG_INDIVIDUAL_DIGITS) == 0) {
-						if (tr->langopts.break_numbers & (1 << (nx-1))) {
-							// the next group only has 1 digits, make it three
-							*pn++ = '0';
-							*pn++ = '0';
-						}
-						if (tr->langopts.break_numbers & (1 << (nx-2))) {
-							// the next group only has 2 digits (eg. Indian languages), make it three
-							*pn++ = '0';
-						}
-					}
-				}
-			}
-			pw--;
-			memcpy(&num_wtab[nw], &words[ix], sizeof(WORD_TAB)*2); // the original number word, and the word after it
-			num_wtab_count = nw + 2;
-
-			for (j = 1; j <= nw; j++)
-				num_wtab[j].flags &= ~(FLAG_MULTIPLE_SPACES | FLAG_EMBEDDED); // don't use these flags for subsequent parts when splitting a number
-
-			// include the next few characters, in case there are an ordinal indicator or other suffix
-			strncpy(pn, pw, 16);
-			pn[16] = 0;
-			nw = 0;
-
-			for (pw = &number_buf[3]; pw < pn && nw < N_CLAUSE_WORDS;) {
-				// keep wflags for each part, for FLAG_HYPHEN_AFTER
-				dict_flags = TranslateWord2(tr, pw, &num_wtab[nw], num_wtab_count - nw, words[ix].pre_pause);
-				nw++;
-				while (pw < pn && *pw++ != ' ')
-					;
-				words[ix].pre_pause = 0;
-			}
-		} else {
-			pre_pause = 0;
-
-			dict_flags = TranslateWord2(tr, word, &words[ix], word_count - ix, words[ix].pre_pause);
-
-			if (pre_pause > words[ix+1].pre_pause) {
-				words[ix+1].pre_pause = pre_pause;
-				pre_pause = 0;
-			}
-
-			if (dict_flags & FLAG_SPELLWORD) {
-				// redo the word, speaking single letters
-				for (pw = word; *pw != ' ';) {
-					memset(number_buf, 0, sizeof(number_buf));
-					memset(number_buf+1, ' ', 9);
-					nx = utf8_in(&c_temp, pw);
-					memcpy(&number_buf[3], pw, nx);
-					TranslateWord2(tr, &number_buf[3], &words[ix], word_count - ix, 0);
-					pw += nx;
-				}
-			}
-
-			if ((dict_flags & (FLAG_ALLOW_DOT | FLAG_NEEDS_DOT)) && (ix == word_count - 1 - dictionary_skipwords) && (terminator & CLAUSE_DOT_AFTER_LAST_WORD)) {
-				// probably an abbreviation such as Mr. or B. rather than end of sentence
-				clause_pause = 10;
-				tone = 4;
-			}
-		}
-
-		if (dict_flags & FLAG_SKIPWORDS) {
-			// dictionary indicates skip next word(s)
-			while (dictionary_skipwords > 0) {
-				// Mark only words that exist in this clause. Cancelling the whole
-				// skip when it runs past the end also un-skips the words that do
-				// exist, so Arabic "د.ج" was read with an extra "jim".
-				if (ix + dictionary_skipwords < word_count)
-					words[ix+dictionary_skipwords].flags |= FLAG_DELETE_WORD;
-				dictionary_skipwords--;
-			}
-		}
-		ix++;
+		TranslateClauseWord(tr, s, &ix, terminator, clause_pause, tone);
 	}
+}
 
+static void EndClause(const ClauseScan *s, int terminator, int clause_pause, int tone, bool starts_sentence)
+{
 	if (embedded_read < embedded_ix) {
 		// any embedded commands not yet processed?
 		Word_EmbeddedCmd();
 	}
 
-	if (Eof() && !SplitCharPending() && ((word_count == 0) || (option_endpause == 0)))
+	if (Eof() && !SplitCharPending() && ((s->word_count == 0) || (option_endpause == 0)))
 		clause_pause = 10;
 
 	clause.next = 1;
 	clause.terminator = terminator;
 	clause.tone = tone;
 	clause.pause = clause_pause;
-	clause.embedded_count = embedded_count;
-	clause.source_index = source_index;
-	clause.starts_sentence = new_sentence2;
+	clause.embedded_count = s->embedded_count;
+	clause.source_index = s->source_index;
+	clause.starts_sentence = starts_sentence;
 
-	new_sentence = false;
-	if (terminator & CLAUSE_TYPE_SENTENCE)
-		new_sentence = true;
+	new_sentence = (terminator & CLAUSE_TYPE_SENTENCE) != 0;
+}
+
+// Translate the next clause of the input into ph_list2.
+static void TranslateWholeClause(Translator *tr)
+{
+	ClauseScan s;
+	int tone;
+
+	MAKE_MEM_UNDEFINED(&clause.voice_change_name, sizeof(clause.voice_change_name));
+	BeginClause();
+
+	int terminator = ReadClauseText(tr, &s, &tone);
+	int clause_pause = ClausePauseMs(terminator);
+	bool starts_sentence = BeginSentence(tr, &terminator, &clause_pause);
+
+	ResetClauseTranslation(tr);
+	InitClauseScan(&s);
+	ScanClauseText(tr, &s);
+	FinishScan(tr, &s, terminator);
+	TranslateClauseWords(tr, &s, terminator, &clause_pause, &tone);
+	EndClause(&s, terminator, clause_pause, tone, starts_sentence);
 }
 
 // A piece ends before a word, if one starts within the limit.
