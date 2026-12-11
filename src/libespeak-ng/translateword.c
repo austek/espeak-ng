@@ -929,7 +929,7 @@ static void WrapInLanguageSwitch(char *buf, int back_tab)
 	buf[0] = phonPAUSE;
 	buf[1] = phonSWITCH;
 	buf[len] = phonSWITCH;
-	buf[len+1] = back_tab;
+	buf[len+1] = (char)back_tab;
 	buf[len+2] = 0;
 }
 
@@ -1024,7 +1024,7 @@ static void TranslateHangulSyllable(int letter, char *ph_buf, size_t ph_buf_size
 	p3[6] = ' ';
 	p3[7] = 0;
 	ph_buf[3] = 0;
-	TranslateRules(translator3, &hangul_buf[2], &ph_buf[3], ph_buf_size-3, NULL, 0, NULL);
+	TranslateRules(translator3, &hangul_buf[2], &ph_buf[3], (int)(ph_buf_size-3), NULL, 0, NULL);
 	SetWordStress(translator3, &ph_buf[3], NULL, -1, 0);
 }
 
@@ -1043,7 +1043,7 @@ static void LookupLetterInTranslator3(int letter, char next_byte, int control, c
 }
 
 // Speak the letter in the language for its alphabet (or English).
-static void LookupInAlphabetLanguage(Translator *tr, const ALPHABET *alphabet, int letter, char next_byte, int control, char *ph_buf, size_t ph_buf_size)
+static void LookupInAlphabetLanguage(const Translator *tr,const ALPHABET *alphabet, int letter, char next_byte, int control, char *ph_buf, size_t ph_buf_size)
 {
 	char word_buf[5];
 	int language = AlphabetLanguage(alphabet);
@@ -1084,7 +1084,7 @@ static void CharacterCodeDigits(int letter, bool braille, char *digits, size_t d
 	char *p = digits;
 	for (int ix = 0; ix < 8; ix++) {
 		if (letter & (1 << ix))
-			*p++ = '1'+ix;
+			*p++ = (char)('1'+ix);
 	}
 	*p = 0;
 }
