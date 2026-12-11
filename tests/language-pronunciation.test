@@ -535,4 +535,8 @@ test_phon en-US "k'It dr'Es tr'ap l'0t str'Vt f'Ut fl'i:s p'A:m T'O:t g'u:s n'3:
 	"kit dress trap lot strut foot fleece palm thought goose nurse start north force cure near square term bird happy comma letter explore roses rabbit face price choice goat mouth bath cloth million divided" "Lexical Sets"
 test_phon en-us "k'Vt,oUv3" "cutover" "short u and compound stress"
 test_phon en-us "k'Vt,oUv3z" "cutovers" "plural retains the compound pronunciation"
+
+# A nameless dagesh (U+05BC) is read as the English alphabet name, then its hex digits. The hex letters b and c keep their vowels.
+test_phon he "_:(en)h'i:bru:(he)l'et@_|Xam'eS_|b'i:_|s'i:_:" "$(printf '\326\274')" "he character code after an English alphabet name"
+
 test_phon ne "s'VbE: m'a:nIs,@h@*,u: J,@nm@J'a:t swt'Vntr@_:_: r@ s@m'a:n h'unc#@-n" "सबै मानिसहरू जन्मजात स्वतन्त्र र समान हुन्छन्।" "Deva" 
