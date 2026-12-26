@@ -288,8 +288,8 @@ static int TranslateWordWithBounds(Translator *tr, char *word_start, WORD_TAB *w
 
 			// skip to the next word in a multi-word replacement. Always skip at least one word.
 			for (dictionary_skipwords++; dictionary_skipwords > 0; dictionary_skipwords--) {
-				while (!isspace(*word_out)) ++word_out;
-				while (isspace(*word_out))  ++word_out;
+				while (*word_out && !isspace2((unsigned char)*word_out)) ++word_out;
+				while (isspace2((unsigned char)*word_out))  ++word_out;
 			}
 			dictionary_skipwords = skipwords;
 		}
@@ -673,7 +673,9 @@ static int TranslateWord2(Translator *tr, char *word, WORD_TAB *wtab, int wtab_r
 			ph_list2[n_ph_list2].synthflags = 0;
 			ph_list2[n_ph_list2++].tone_ph = *p;
 			SelectPhonemeTable(*p);
-			p++;
+			// The string can end at phonSWITCH: never step past its terminator.
+			if (*p != 0)
+				p++;
 		} else if (ph->type == phSTRESS) {
 			// don't add stress phonemes codes to the list, but give their stress
 			// value to the next vowel phoneme
@@ -892,6 +894,15 @@ static int SubstituteChar(Translator *tr, unsigned int c, unsigned int next_in, 
 	int upper_case = 0;
 
 	static int ignore_next_n = 0;
+	// After a replacement of two or more characters by two (for example Arabic
+	// fatha + shadda > shadda + fatha), the second replacement character is
+	// inserted and comes through here before the source characters to skip:
+	// let it pass, then skip the source characters.
+	static bool pass_inserted = false;
+	if (pass_inserted) {
+		pass_inserted = false;
+		return c;
+	}
 	if (ignore_next_n > 0) {
 		ignore_next_n--;
 		return 8;
@@ -925,6 +936,8 @@ static int SubstituteChar(Translator *tr, unsigned int c, unsigned int next_in, 
 		if (upper_case && iswupper(next_in))
 			c2 = ucd_toupper(c2);
 		*insert = c2;
+		if (ignore_next_n > 0)
+			pass_inserted = true;
 	}
 
 	if (upper_case)
@@ -1804,11 +1817,11 @@ void TranslateClauseWithTerminator(Translator *tr, int *tone_out, char **voice_c
 		if (dict_flags & FLAG_SKIPWORDS) {
 			// dictionary indicates skip next word(s)
 			while (dictionary_skipwords > 0) {
-				if (dictionary_skipwords >= word_count - ix) {
-					dictionary_skipwords = 0;
-					break;
-				}
-				words[ix+dictionary_skipwords].flags |= FLAG_DELETE_WORD;
+				// Mark only words that exist in this clause. Cancelling the whole
+				// skip when it runs past the end also un-skips the words that do
+				// exist, so Arabic "د.ج" was read with an extra "jim".
+				if (ix + dictionary_skipwords < word_count)
+					words[ix+dictionary_skipwords].flags |= FLAG_DELETE_WORD;
 				dictionary_skipwords--;
 			}
 		}
@@ -1953,7 +1966,8 @@ static void SwitchLanguage(char *word, char *word_phonemes) {
 		c1 = *word++;
 		if ((c1 == ' ') || (c1 == 0))
 			break;
-		lang_name[ix++] = tolower(c1);
+		if (ix < (int)sizeof(lang_name) - 1)
+			lang_name[ix++] = tolower((unsigned char)c1);
 	}
 	lang_name[ix] = 0;
 
