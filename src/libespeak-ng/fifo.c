@@ -487,6 +487,9 @@ void fifo_terminate(void)
 	pthread_cond_signal(&my_cond_start_is_required);
 	pthread_join(my_thread, NULL);
 	my_terminate_is_required = false;
+	// Stale values make the next session's fifo_stop wait forever and fifo_init not wait at all.
+	my_command_is_running = false;
+	my_stop_is_acknowledged = false;
 	thread_inited = false;
 
 	pthread_mutex_destroy(&my_mutex);

@@ -686,6 +686,29 @@ test_word_event_positions(int rate) {
 
 // endregion
 
+static void
+translate_all(const char *voice, const char *text)
+{
+	TEST_ASSERT(espeak_SetVoiceByName(voice) == EE_OK);
+	const void *cursor = text;
+	while (cursor != NULL)
+		TEST_ASSERT(espeak_TextToPhonemes(&cursor, espeakCHARS_UTF8, 0) != NULL);
+}
+
+// Regression for a read past the $textmode replacement buffer, found by fuzzing.
+// Both inputs are needed, and only a sanitizer build detects the read.
+static void
+test_text_replacement_ends_its_last_word(void)
+{
+	printf("testing a text replacement whose last word is spelled out\n");
+
+	TEST_ASSERT(espeak_Initialize(AUDIO_OUTPUT_RETRIEVAL, 0, NULL, 0) != EE_INTERNAL_ERROR);
+	translate_all("cmn", "\x01" "B]\xf5[h");
+	translate_all("es", "A.&13\x8c\xd8\x8bpe aA.&\xff[C`]i\xff\xff<ya-\xab" "A111ssssssssssss");
+	// Hangs here if an earlier session left fifo state behind, as this one never speaks.
+	TEST_ASSERT(espeak_Terminate() == EE_OK);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -728,6 +751,8 @@ main(int argc, char **argv)
 
 	test_word_event_positions(espeakRATE_NORMAL); // libsonic idle
 	test_word_event_positions(900);               // libsonic compressing
+
+	test_text_replacement_ends_its_last_word();
 
 	free(progdir);
 

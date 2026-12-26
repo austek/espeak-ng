@@ -421,7 +421,8 @@ int TranslateWord3(Translator *tr, char *word_start, WORD_TAB *wtab, int wtab_re
 			}
 
 			length = 0;
-			while (wordx[length] != ' ') length++;
+			// The last word of a $textmode replacement ends the string without a space.
+			while (wordx[length] != ' ' && wordx[length] != 0) length++;
 		}
 		SetSpellingStress(tr, unpron_phonemes, 0, posn);
 
